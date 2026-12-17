@@ -85,7 +85,7 @@ tests that MUST exist:
 ### US3: bulk entry
 
 1. Open a factory → the inline lists its non-deleted products and 3 empty rows.
-2. Fill 10 rows (press "Agregar otro producto" for more), one with price `0` → save: error on that
+2. Fill 10 rows (press "Agregar otro/a producto" for more), one with price `0` → save: error on that
    row only, the other 9 still typed, nothing created. Fix it → save: 10 new active products, no
    photos. Time it (SC-201: < 5 minutes).
 3. Open one of them from the row link → add photos and description as usual.
@@ -154,7 +154,8 @@ Do every step below before merging/deploying; stop if any check fails.
 
    Expected `ok`. Run the same counts with `DATA_DIR=./data/pre-002` (e.g.
    `DATA_DIR=./data/pre-002 uv run --env-file .env python manage.py shell -c …` on the **001**
-   code, `git switch main`) → identical to step 2. This is the "verified backup" check. The workstation copy is **verification evidence only, not
+   code: `git switch 001-wholesale-catalog-mvp`, since `main` only has the initial commit; switch back with
+   `git switch 002-fabricas-modo-oscuro` afterwards) → identical to step 2. This is the "verified backup" check. The workstation copy is **verification evidence only, not
    a rollback source** (no mechanism to upload it back onto the volume); rollback uses step 5.
 4. **Rehearse** on a copy of the restored file, with this branch checked out:
 
