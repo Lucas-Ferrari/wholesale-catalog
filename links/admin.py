@@ -5,6 +5,7 @@ Client links admin (contracts/admin.md § Client links).
 from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
+from django.contrib.admin.widgets import AutocompleteSelect
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Q
 from django.forms.models import BaseInlineFormSet
@@ -25,6 +26,29 @@ def public_url(link: ClientLink) -> str:
 
 
 # --- Inline: products and discounts ----------------------------------------------------------
+
+
+class PreloadedAutocompleteSelect(AutocompleteSelect):
+    """Autocomplete that renders the selected option from an already-loaded object.
+
+    Django's AutocompleteSelect runs one query per rendered widget to fetch the selected
+    option's label, so a link with N items cost N queries. LinkItemForm hands it the row's
+    product (loaded by LinkItemInline.get_queryset with its factory) so the label needs none.
+    """
+
+    preloaded = None
+
+    def optgroups(self, name, value, attr=None):
+        obj = self.preloaded
+        selected = [str(v) for v in value if str(v) not in self.choices.field.empty_values]
+        if obj is None or selected != [str(obj.pk)]:
+            return super().optgroups(name, value, attr)
+        options = []
+        if not self.is_required:
+            options.append(self.create_option(name, "", "", False, 0))
+        label = self.choices.field.label_from_instance(obj)
+        options.append(self.create_option(name, obj.pk, label, True, len(options)))
+        return [(None, options, 0)]
 
 
 class LinkItemForm(forms.ModelForm):
@@ -56,6 +80,9 @@ class LinkItemForm(forms.ModelForm):
         if self.instance.pk and self.instance.product_id:
             allowed |= Q(pk=self.instance.product_id)
         self.fields["product"].queryset = Product.objects.filter(allowed).select_related("factory")
+        widget = getattr(self.fields["product"].widget, "widget", self.fields["product"].widget)
+        if isinstance(widget, PreloadedAutocompleteSelect) and self.instance.product_id:
+            widget.preloaded = self.instance.product
 
 
 class LinkItemFormSet(BaseInlineFormSet):
@@ -94,6 +121,11 @@ class LinkItemInline(TabularInline):
     ordering = ["position", "id"]
     verbose_name = "producto"
     verbose_name_plural = "productos y descuentos"
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "product":
+            kwargs["widget"] = PreloadedAutocompleteSelect(db_field, self.admin_site, using=kwargs.get("using"))
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_queryset(self, request):
         # Row labels use LinkItem.__str__ → "{product} en {link}" → product.factory (research.md §4).

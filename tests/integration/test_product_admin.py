@@ -3,6 +3,9 @@
 from decimal import Decimal
 
 import pytest
+from django.contrib.admin.widgets import AutocompleteSelect, RelatedFieldWidgetWrapper
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from catalog.models import Factory, Product, ProductImage, factory_key
@@ -143,3 +146,85 @@ def test_valid_image_upload_creates_renditions(admin_client, make_image_file, tm
     image = ProductImage.objects.get()
     assert image.rendition_480.endswith("-480.webp")
     assert image.rendition_1200.endswith("-1200.webp")
+
+
+# --- Factory on the product form and list (US1; contracts/admin.md § Products) --------------
+
+
+def test_product_without_factory_is_rejected(admin_client):
+    response = admin_client.post(ADD, _form_data(factory=""))
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["factory"] == ["Este campo es obligatorio."]
+    assert not Product.objects.exists()
+
+
+def test_factory_field_is_an_autocomplete_with_add_link(admin_client):
+    response = admin_client.get(ADD)
+    widget = response.context["adminform"].form.fields["factory"].widget
+    assert isinstance(widget, RelatedFieldWidgetWrapper)
+    assert isinstance(widget.widget, AutocompleteSelect)
+    assert widget.can_add_related
+    html = response.content.decode()
+    assert 'id="add_id_factory"' in html
+    assert reverse("admin:catalog_factory_add") in html
+
+
+def test_changelist_shows_the_factory_column(admin_client, make_factory, make_product):
+    make_product(name="Runner Pro", factory=make_factory("Calzados Sur"))
+    html = admin_client.get(CHANGELIST).content.decode()
+    assert "Runner Pro" in html
+    assert "Calzados Sur" in html
+
+
+def test_changelist_filters_by_factory(admin_client, make_factory, make_product):
+    pampa = make_factory("Pampa")
+    mine = make_product(name="Bota", factory=pampa)
+    make_product(name="Otra", factory=make_factory("Calzados Sur"))
+    response = admin_client.get(CHANGELIST, {"factory__id__exact": pampa.pk})
+    assert list(response.context["cl"].queryset) == [mine]
+
+
+def test_factory_filter_dropdown_is_inside_a_submittable_form(admin_client, make_factory, make_product):
+    """Unfold dropdown filters only apply through its filter form (`list_filter_submit`)."""
+    make_product(factory=make_factory("Pampa"))
+    make_product(factory=make_factory("Calzados Sur"))  # a related filter needs ≥ 2 choices to show
+    html = admin_client.get(CHANGELIST).content.decode()
+    form = html.split('<form id="filter-form" method="get"', 1)
+    assert len(form) == 2, "filter panel is not a form: the factory dropdown can't be applied"
+    assert 'name="factory__id__exact"' in form[1].split("</form>", 1)[0]
+
+
+def test_changelist_search_matches_factory_name(admin_client, make_factory, make_product):
+    mine = make_product(name="Bota", factory=make_factory("Pampa"))
+    make_product(name="Otra", factory=make_factory("Calzados Sur"))
+    response = admin_client.get(CHANGELIST, {"q": "pampa"})
+    assert list(response.context["cl"].queryset) == [mine]
+
+
+def test_changelist_sorts_by_factory_case_insensitively(admin_client, make_factory, make_product):
+    for name in ["Zeta", "pampa", "Alfa"]:
+        make_product(name=f"Modelo {name}", factory=make_factory(name))
+    model_admin = admin_client.get(CHANGELIST).context["cl"].model_admin
+    column = model_admin.list_display.index("factory_column") + 1
+
+    ascending = admin_client.get(CHANGELIST, {"o": str(column)}).context["cl"].result_list
+    assert [p.factory.name for p in ascending] == ["Alfa", "pampa", "Zeta"]
+    descending = admin_client.get(CHANGELIST, {"o": f"-{column}"}).context["cl"].result_list
+    assert [p.factory.name for p in descending] == ["Zeta", "pampa", "Alfa"]
+
+
+def _changelist_queries(admin_client) -> int:
+    admin_client.get(CHANGELIST)  # warm up session/caches
+    with CaptureQueriesContext(connection) as queries:
+        assert admin_client.get(CHANGELIST).status_code == 200
+    return len(queries)
+
+
+def test_changelist_query_count_does_not_grow_with_rows(admin_client, make_factory, make_product):
+    for index in range(2):
+        make_product(name=f"Primero {index}", factory=make_factory(f"Fábrica {index}"))
+    few = _changelist_queries(admin_client)
+    for index in range(2, 8):
+        make_product(name=f"Después {index}", factory=make_factory(f"Fábrica {index}"))
+    many = _changelist_queries(admin_client)
+    assert many == few

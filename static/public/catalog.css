@@ -189,18 +189,6 @@ body {
   padding: 10px 12px 14px;
 }
 
-.card__brand {
-  margin: 0;
-  overflow: hidden;
-  color: var(--color-muted);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .card__name {
   margin: 0;
   font-size: 0.95rem;

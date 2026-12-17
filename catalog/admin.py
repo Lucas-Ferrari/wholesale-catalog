@@ -6,9 +6,11 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.options import ActionLocation
 from django.contrib.auth.models import Group, User
+from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
+from unfold.contrib.filters.admin import RelatedDropdownFilter
 
 from .models import Factory, Product, ProductImage
 from .templatetags.money import ars
@@ -31,12 +33,56 @@ def _thumbnail(image: ProductImage | None, size: int = 56) -> str:
     )
 
 
+def _products_label(count: int) -> str:
+    return f"{count} producto{'' if count == 1 else 's'}"
+
+
 @admin.register(Factory)
 class FactoryAdmin(ModelAdmin):
-    """Minimal registration (tasks.md T008); the full factory screen comes with US1."""
+    """Factories are admin-only: never shown to clients (FR-208)."""
 
+    list_display = ["name", "contact", "product_count"]
+    # Also powers the product form's factory autocomplete (admin check E040).
     search_fields = ["name"]
     ordering = ["name_key"]
+    fields = ["name", "contact", "notes"]
+
+    def get_queryset(self, request):
+        live = Q(products__status__in=[Product.Status.ACTIVE, Product.Status.PAUSED])
+        return super().get_queryset(request).annotate(_product_count=Count("products", filter=live))
+
+    @admin.display(description="productos", ordering="_product_count")
+    def product_count(self, obj: Factory) -> int:
+        return obj._product_count
+
+    def get_deleted_objects(self, objs, request):
+        """Factories with products (any status) can't be deleted: say why, in words (FR-206).
+
+        Django still renders its protected-objects page listing the products; this adds a
+        message naming each blocked factory and its product count. Used by the single delete
+        view and the bulk "delete selected" action.
+        """
+        deleted, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)
+        if protected:
+            # Products can never be deleted (ProductAdmin.has_delete_permission), so Django would
+            # show "your account lacks permission to delete: producto" instead of the protected
+            # list. Nothing is deleted while anything is protected, so that note only misleads.
+            perms_needed = set()
+            blocked = (
+                Factory.objects.filter(pk__in=[factory.pk for factory in objs])
+                .annotate(total=Count("products"))
+                .filter(total__gt=0)
+                .order_by("name_key")
+            )
+            for factory in blocked:
+                self.message_user(
+                    request,
+                    f"No se puede eliminar la fábrica «{factory.name}» porque todavía tiene "
+                    f"{_products_label(factory.total)} (se cuentan también los pausados y eliminados). "
+                    "Primero pasá esos productos a otra fábrica.",
+                    messages.ERROR,
+                )
+        return deleted, model_count, perms_needed, protected
 
 
 class StatusFilter(admin.SimpleListFilter):
@@ -107,9 +153,13 @@ class ProductAdminForm(forms.ModelForm):
 class ProductAdmin(ModelAdmin):
     form = ProductAdminForm
     inlines = [ProductImageInline]
-    list_display = ["cover_thumbnail", "name", "factory", "price", "status", "updated_at"]
+    list_display = ["cover_thumbnail", "name", "factory_column", "price", "status", "updated_at"]
     list_display_links = ["name"]
-    list_filter = [StatusFilter, "factory", "category"]
+    list_select_related = ["factory"]
+    list_filter = [StatusFilter, ("factory", RelatedDropdownFilter), "category"]
+    # Unfold applies dropdown filters only through its filter form ("Aplicar filtros" button).
+    list_filter_submit = True
+    autocomplete_fields = ["factory"]
     search_fields = ["name", "sku", "factory__name"]
     ordering = ["factory__name_key", "name"]
     actions = ["pause_products", "reactivate_products", "soft_delete_products", "restore_products"]
@@ -141,6 +191,10 @@ class ProductAdmin(ModelAdmin):
     @admin.display(description="")
     def cover_thumbnail(self, obj: Product) -> str:
         return _thumbnail(obj.cover)
+
+    @admin.display(description="fábrica", ordering="factory__name_key")
+    def factory_column(self, obj: Product) -> str:
+        return obj.factory.name
 
     @admin.display(description="precio base", ordering="base_price")
     def price(self, obj: Product) -> str:
