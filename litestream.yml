@@ -1,0 +1,7 @@
+# Litestream 0.5 config (research.md §5). Environment variables are expanded at startup.
+# Credentials come from LITESTREAM_ACCESS_KEY_ID / LITESTREAM_SECRET_ACCESS_KEY.
+dbs:
+  - path: ${DATA_DIR}/db.sqlite3
+    replica:
+      # Quoted: the expanded URL contains "?", "&" and "://".
+      url: "${LITESTREAM_REPLICA_URL}"

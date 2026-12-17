@@ -1,0 +1,20 @@
+{% load static %}<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{{ site_name }}{% endblock %}</title>
+  <meta property="og:site_name" content="{{ site_name }}">
+  {% block og %}<meta property="og:title" content="{{ site_name }}">{% endblock %}
+  <link rel="stylesheet" href="{% static 'public/catalog.css' %}">
+</head>
+<body>
+  <header class="site-header">
+    <span class="site-header__name">{{ site_name }}</span>
+  </header>
+  <main class="page">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

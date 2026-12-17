@@ -1,0 +1,146 @@
+"""
+Public views (contracts/public-routes.md). Read-only: GET/HEAD only (constitution IV).
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+from django.conf import settings
+from django.db import connection
+from django.db.models import Prefetch
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponsePermanentRedirect,
+)
+from django.shortcuts import render
+from django.urls import reverse
+from django.views.decorators.http import require_safe
+
+from catalog.models import Product, ProductImage
+from catalog.pricing import final_price
+
+from .models import ClientLink
+from .ratelimit import client_ip, is_blocked, record_failure, retry_after
+
+RENDITION_NAME = re.compile(r"^[a-f0-9]{16,64}-(480|1200)\.webp$")
+
+
+@dataclass(frozen=True)
+class Card:
+    """What the client page needs for one product (prices computed here, never stored)."""
+
+    product: Product
+    cover: ProductImage | None
+    discount_pct: Decimal
+    final_price: Decimal
+    position: int
+
+    @property
+    def has_discount(self) -> bool:
+        return self.discount_pct > 0
+
+    @property
+    def is_available(self) -> bool:
+        return self.product.is_available
+
+
+def _private(response: HttpResponse) -> HttpResponse:
+    """Headers every link page carries, in every state (contracts/public-routes.md)."""
+    response["Cache-Control"] = "no-store"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _page(request: HttpRequest, template: str, context: dict | None = None, status: int = 200) -> HttpResponse:
+    context = {"site_name": settings.SITE_NAME, **(context or {})}
+    return _private(render(request, template, context, status=status))
+
+
+def _cards(link: ClientLink) -> list[Card]:
+    items = link.items.select_related("product").prefetch_related(
+        Prefetch("product__images", queryset=ProductImage.objects.order_by("position", "id"))
+    )
+    cards = [
+        Card(
+            product=item.product,
+            cover=item.product.cover,
+            discount_pct=item.discount_pct,
+            final_price=final_price(item.product.base_price, item.discount_pct),
+            position=item.position,
+        )
+        for item in items
+    ]
+    # Available products first, then unavailable ones, each group by admin order (FR-012).
+    return sorted(cards, key=lambda card: (not card.is_available, card.position))
+
+
+def _absolute(path: str) -> str:
+    return f"{settings.SITE_URL}{path}"
+
+
+@require_safe
+def link_detail(request: HttpRequest, code: str, name: str | None = None) -> HttpResponse:
+    link = ClientLink.objects.filter(code=code).first()
+
+    if link is None:
+        # Only unknown codes are rate-limited (research.md §7).
+        ip = client_ip(request)
+        if is_blocked(ip):
+            response = _page(request, "links/too_many_requests.html", status=429)
+            response["Retry-After"] = str(retry_after(ip))
+            return response
+        record_failure(ip)
+        return _page(request, "links/link_not_found.html", status=404)
+
+    if request.path != link.public_path:
+        return _private(HttpResponsePermanentRedirect(link.public_path))
+
+    if link.state != ClientLink.State.ACTIVE:
+        return _page(request, "links/link_unavailable.html", status=410)
+
+    cards = _cards(link)
+    og_cover = next((card.cover for card in cards if card.is_available and card.cover), None)
+    og_image = (
+        _absolute(reverse("rendition", args=[og_cover.rendition_1200_filename]))
+        if og_cover and og_cover.rendition_1200
+        else ""
+    )
+    return _page(
+        request,
+        "links/link_detail.html",
+        {"link": link, "cards": cards, "og_image": og_image, "og_url": _absolute(link.public_path)},
+    )
+
+
+@require_safe
+def rendition(request: HttpRequest, filename: str) -> HttpResponse:
+    """Serve WebP renditions only. Originals have no public route (FR-003a)."""
+    if not RENDITION_NAME.fullmatch(filename):
+        raise Http404
+    path = Path(settings.MEDIA_ROOT) / "renditions" / filename
+    if not path.is_file():
+        raise Http404
+    response = FileResponse(path.open("rb"), content_type="image/webp")
+    response["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
+@require_safe
+def healthz(request: HttpRequest) -> HttpResponse:
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except Exception:
+        return HttpResponse("error", status=503, content_type="text/plain")
+    return HttpResponse("ok", content_type="text/plain")
+
+
+def not_found(request: HttpRequest, exception: Exception | None = None) -> HttpResponse:
+    """handler404: the same generic page, no admin links (FR-014)."""
+    return _page(request, "links/link_not_found.html", status=404)

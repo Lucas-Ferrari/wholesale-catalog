@@ -1,0 +1,162 @@
+"""US3 scenarios 1–6 and contracts/public-routes.md § GET /c/..."""
+
+import re
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.utils import timezone
+
+from catalog.models import Product, ProductImage
+
+pytestmark = pytest.mark.django_db
+
+
+def _html(response) -> str:
+    return response.content.decode()
+
+
+def _card_names(html: str) -> list[str]:
+    return re.findall(r'<h2 class="card__name">([^<]+)</h2>', html)
+
+
+def test_active_link_renders_discounted_and_plain_prices(client, make_product, make_link):
+    discounted = make_product(name="Runner", base_price="48237.50")
+    plain = make_product(name="Clásica", base_price="10000.00")
+    link = make_link(items=[(discounted, "15"), (plain, "0")])
+
+    response = client.get(link.public_path)
+    html = _html(response)
+
+    assert response.status_code == 200
+    assert "Catálogo para Zapatería Núñez" in html
+    # Discounted: struck-through base price, prominent final price, badge.
+    assert '<s class="price__base">$ 48.237,50</s>' in html
+    assert '<strong class="price__final">$ 41.001,88</strong>' in html
+    assert "-15%" in html
+    # 0 %: only the base price, never struck through.
+    assert '<strong class="price__final">$ 10.000,00</strong>' in html
+    assert "<s class=\"price__base\">$ 10.000,00</s>" not in html
+
+
+def test_unavailable_products_are_labeled_and_sorted_last(client, make_product, make_link):
+    paused = make_product(name="Pausado", status=Product.Status.PAUSED)
+    active_a = make_product(name="Activo A")
+    deleted = make_product(name="Eliminado", status=Product.Status.DELETED)
+    active_b = make_product(name="Activo B")
+    link = make_link(items=[(paused, "0"), (active_a, "0"), (deleted, "0"), (active_b, "0")])
+
+    html = _html(client.get(link.public_path))
+
+    assert _card_names(html) == ["Activo A", "Activo B", "Pausado", "Eliminado"]
+    assert html.count("No disponible") == 2
+
+
+def test_all_products_unavailable_still_renders(client, make_product, make_link):
+    link = make_link(
+        items=[
+            (make_product(name="Uno", status=Product.Status.PAUSED), "10"),
+            (make_product(name="Dos", status=Product.Status.DELETED), "0"),
+        ]
+    )
+    response = client.get(link.public_path)
+    assert response.status_code == 200
+    assert _html(response).count("No disponible") == 2
+
+
+def test_blank_optional_fields_and_missing_images_leave_no_placeholders(client, make_product, make_link):
+    link = make_link(items=[(make_product(name="Mínimo"), "0")])
+    html = _html(client.get(link.public_path))
+    for label in ("SKU", "Talles", "Mínimo por pedido", "Colores", "Categoría"):
+        assert f"<dt>{label}</dt>" not in html
+    assert "<img" not in html
+    assert "card__image" not in html
+
+
+def test_filled_optional_fields_are_shown(client, make_product, make_link):
+    product = make_product(sku="ZR-100", size_curve="35-40", min_bundle_qty=6, colors="Negro, Blanco")
+    html = _html(client.get(make_link(items=[(product, "0")]).public_path))
+    assert "<dt>SKU</dt>" in html and "ZR-100" in html
+    assert "<dt>Talles</dt>" in html and "35-40" in html
+    assert "<dt>Mínimo por pedido</dt>" in html
+
+
+def test_base_price_change_shows_on_the_next_request(client, make_product, make_link):
+    product = make_product(base_price="1000.00")
+    link = make_link(items=[(product, "10")])
+    assert "$ 900,00" in _html(client.get(link.public_path))
+    product.base_price = Decimal("2000.00")
+    product.save()
+    html = _html(client.get(link.public_path))
+    assert "$ 1.800,00" in html
+    assert "$ 900,00" not in html
+
+
+def test_link_page_headers(client, make_product, make_link):
+    response = client.get(make_link(items=[(make_product(), "0")]).public_path)
+    assert response["Cache-Control"] == "no-store"
+    assert response["X-Robots-Tag"] == "noindex, nofollow"
+    assert response["Referrer-Policy"] == "no-referrer"
+    html = _html(response)
+    assert '<meta name="robots" content="noindex, nofollow">' in html
+    assert "/static/admin/" not in html
+    assert "<script" not in html
+
+
+def test_open_graph_tags_on_active_links(client, make_product, make_link, make_image_file, tmp_media, settings):
+    settings.SITE_URL = "https://catalogo.example"
+    settings.SITE_NAME = "Calzados Mayorista"
+    no_image = make_product(name="Sin foto")
+    with_image = make_product(name="Con foto")
+    image = ProductImage.objects.create(product=with_image, original=make_image_file())
+    link = make_link(items=[(no_image, "0"), (with_image, "0")])
+
+    html = _html(client.get(link.public_path))
+
+    assert '<meta property="og:title" content="Catálogo para Zapatería Núñez">' in html
+    assert '<meta property="og:description" content="2 productos">' in html
+    assert '<meta property="og:site_name" content="Calzados Mayorista">' in html
+    assert f'content="https://catalogo.example/media/r/{image.rendition_1200_filename}"' in html
+
+
+@pytest.mark.parametrize("state", ["deactivated", "expired"])
+def test_unavailable_links_return_410_without_client_data(client, make_product, make_link, state):
+    product = make_product(name="Secreto", base_price="12345.00")
+    if state == "deactivated":
+        link = make_link(items=[(product, "10")], is_active=False)
+    else:
+        link = make_link(items=[(product, "10")], expires_on=timezone.localdate() - timedelta(days=1))
+
+    response = client.get(link.public_path)
+    html = _html(response)
+
+    assert response.status_code == 410
+    assert "ya no está disponible" in html
+    assert "Zapatería Núñez" not in html
+    assert "Secreto" not in html
+    assert "12.345" not in html
+    assert response["Cache-Control"] == "no-store"
+
+
+def test_link_expiring_today_is_still_open(client, make_product, make_link):
+    link = make_link(items=[(make_product(), "0")], expires_on=timezone.localdate())
+    assert client.get(link.public_path).status_code == 200
+
+
+def test_unknown_code_returns_404_without_admin_links(client):
+    response = client.get("/c/zzzzzzzz/")
+    assert response.status_code == 404
+    html = _html(response)
+    assert "Link no encontrado" in html
+    assert "/admin" not in html
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete"])
+def test_only_get_and_head_are_allowed(client, make_product, make_link, method):
+    link = make_link(items=[(make_product(), "0")])
+    assert getattr(client, method)(link.public_path).status_code == 405
+
+
+def test_head_is_allowed(client, make_product, make_link):
+    link = make_link(items=[(make_product(), "0")])
+    assert client.head(link.public_path).status_code == 200
