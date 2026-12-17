@@ -28,6 +28,16 @@ support. Both are very likely fine, but the first setup task MUST run the test s
 `collectstatic` on Django 6.1 to confirm. Fallback if either breaks: Django 6.0.x (supported
 until 2027-04-30) until they catch up.
 
+✅ **Result (T005, 2026-12-16)**: on Django 6.1.4 + Python 3.14.11 the full suite (140 tests)
+passes with pytest-django 4.14.0, and `collectstatic` with whitenoise 6.12.0 post-processes
+cleanly. Staying on Django 6.1. Notes from the run:
+- Django 6.1 deprecates overriding `ModelAdmin.get_actions()` without the new
+  `action_location` parameter; `ProductAdmin` uses the new signature.
+- Django `%`-formats validator and constraint messages, so a literal `%` in a message must be
+  written `%%` (the discount range message).
+- `uv` was installed from PyPI (0.13.17): Homebrew has no bottle for Intel macOS and builds it
+  from source. The Dockerfile pins the same uv version.
+
 ## 2. Dependencies and why each one exists
 
 | Package | Why it's needed | Why not build it ourselves |
@@ -114,13 +124,21 @@ until 2027-04-30) until they catch up.
 ## 7. Rate limiting
 
 - **Decision**:
-  - **Admin login**: django-axes, lockout after 5 failures for 15 minutes per username + IP.
+  - **Admin login**: django-axes, lockout per client IP (`AXES_LOCKOUT_PARAMETERS = ["ip_address"]`)
+    after 10 failures, for 15 minutes. Per IP (not username + IP) so rotating usernames from one
+    IP can't bypass it (constitution IV). Setting names to be confirmed against the django-axes
+    9.1 docs in T018.
   - **Failed link lookups**: own limiter in `links/ratelimit.py` using Django's **database cache
     backend** (`createcachetable`, shared by all gunicorn workers). More than 20 unknown-code
     requests from one IP within 10 minutes → HTTP 429 for the rest of the window. Only failed
-    lookups count; valid links and redirects never do.
-  - Client IP read from `X-Forwarded-For` with exactly 1 trusted proxy hop (Railway's edge);
-    the hop count is an environment variable.
+    lookups count; valid links and redirects never do. The limit is also only *checked* on
+    unknown codes, so a blocked IP can still open real links (clients behind a shared mobile
+    carrier or office IP are never locked out by someone else's guesses).
+  - Client IP read from `X-Forwarded-For` honoring `TRUSTED_PROXY_HOPS`. **Railway: 2** (verified in
+    T051, 2026-12-16): the edge drops any client-sent `X-Forwarded-For` and sends
+    `<client>, <edge IP>`, so the client is the 2nd entry from the end. With 1 the app saw the
+    edge IP (shared by many visitors, varies per request). A wrong value makes every visitor look like the same
+    IP, which would let one lockout hit everyone.
 - **Rationale**: per-process memory caches don't work across gunicorn workers; the DB cache
   needs no extra service (constitution I). With 31⁸ ≈ 8.5 × 10¹¹ codes and at most 20 misses
   per 10 minutes per IP, guessing is impractical.

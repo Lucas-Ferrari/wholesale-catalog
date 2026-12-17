@@ -21,21 +21,22 @@ cp .env.example .env
 ```
 
 Set at least `SECRET_KEY`, `DEBUG=true`, `SITE_URL=http://localhost:8000`, `DATA_DIR=./data`.
+Settings read only environment variables, so every command loads `.env` through uv.
 
 ```bash
-uv run python manage.py migrate
+uv run --env-file .env python manage.py migrate
 ```
 
 ```bash
-uv run python manage.py createcachetable
+uv run --env-file .env python manage.py createcachetable
 ```
 
 ```bash
-uv run python manage.py createsuperuser
+uv run --env-file .env python manage.py createsuperuser
 ```
 
 ```bash
-uv run python manage.py runserver
+uv run --env-file .env python manage.py runserver
 ```
 
 Admin at `http://localhost:8000/admin/`.
@@ -54,7 +55,7 @@ Expected: all green. The suite MUST include tests for:
 | Discount validation | −0.01 rejected; 0 and 60 accepted; 60.01 rejected; 12.345 rejected (3 decimals) |
 | Link states | active → 200; deactivated → 410; expired (date = yesterday, Argentina time) → 410; expires today → 200 until 23:59:59 ART; unknown code → 404 |
 | URL resolution | canonical → 200; outdated name → 301 to canonical; code only → 301; renamed client → old URL 301 to new |
-| Rate limit | 20 unknown codes from one IP → still 404; 21st → 429; valid links and 410s don't count |
+| Rate limit | 20 unknown codes from one IP → still 404; 21st → 429; a valid link from that blocked IP → still 200; valid links and 410s don't count; admin login: 10 failures from one IP (any usernames) → IP locked out |
 | Product lifecycle | paused/deleted shown as "No disponible" and sorted last; all unavailable → page still 200; restore → `paused`; deleted products excluded from link picker; no physical delete possible |
 | Live prices | change base price → link page shows the new base and recalculated final price on the next request |
 | Images | > 5 MB rejected; 6th image rejected; HEIC accepted and rendered as WebP; originals path → 404 |
@@ -117,7 +118,10 @@ With `LITESTREAM_REPLICA_URL` empty, the entrypoint starts gunicorn without repl
 2. Add a volume mounted at `/data`.
 3. Create the backup bucket and set the Litestream variables.
 4. Set the environment variables from `.env.example` (`DEBUG=false`, real `SECRET_KEY`,
-   `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SITE_URL`, `TRUSTED_PROXY_HOPS=1`).
+   `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SITE_URL`, `TRUSTED_PROXY_HOPS=2`).
+   `ALLOWED_HOSTS` MUST also include the host Railway's health checker sends
+   (`healthcheck.railway.app` per Railway's docs; confirm on the first deploy), or every health
+   check gets a 400 and the deploy fails.
 5. Set the health check path to `/healthz`. Deploy.
 6. Create both admins: open a shell in the running service, then run
    `python manage.py createsuperuser` twice inside it.

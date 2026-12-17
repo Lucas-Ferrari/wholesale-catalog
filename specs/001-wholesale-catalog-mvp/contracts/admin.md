@@ -9,7 +9,8 @@ UI language: Spanish (Argentina). Entities: [data-model.md](../data-model.md).
 |---|---|
 | Valid username + password of a staff user | Access to the admin index (US1 scenario 1) |
 | Invalid credentials | Stay on login with an error message (US1 scenario 2) |
-| 5 failed attempts for a username + IP | Locked out for 15 minutes; generic lockout message (django-axes) |
+| 10 failed attempts from one IP (any usernames) | That IP is locked out for 15 minutes; generic lockout message (django-axes) |
+| User/group management screens | Not registered in the admin. Accounts and passwords exist only via `createsuperuser` / `changepassword` |
 | Sign-up / password reset by email | Not available. Accounts and passwords managed with `createsuperuser` / `changepassword` |
 
 ## Products (`/admin/catalog/product/`)

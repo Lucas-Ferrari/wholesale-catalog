@@ -27,11 +27,14 @@ redirects (Django `APPEND_SLASH`).
 | Code exists, link deactivated | **410** | "Este link ya no está disponible" page |
 | Code exists, link expired | **410** | Same page as deactivated (no distinction shown to the client) |
 | Code doesn't exist (or isn't 8 valid characters) | **404** | "Link no encontrado" page |
-| More than 20 failed lookups from this IP in the last 10 minutes | **429** | Short "demasiados intentos" page; `Retry-After` header |
+| Unknown code, and more than 20 failed lookups from this IP in the last 10 minutes | **429** | Short "demasiados intentos" page; `Retry-After` header |
 
-Order of checks: rate limit (only if this IP is already over the limit) → code lookup →
-redirect if not canonical → state check → render. A redirect to a deactivated/expired link is
-allowed: the canonical URL then answers 410.
+Order of checks: code lookup → if the code exists: redirect if not canonical → state check →
+render (200/301/410), with **no rate-limit check at all**. If the code doesn't exist: if this IP
+is over the limit → 429, otherwise record the failure → 404. Existing codes are never blocked, so
+clients sharing a public IP (mobile carrier NAT, office Wi-Fi) are never locked out of their own
+link by someone else's failed guesses. A redirect to a deactivated/expired link is allowed: the
+canonical URL then answers 410.
 
 **Counting**: only 404 outcomes increment the IP's failed-lookup counter. 200, 301 and 410 never do.
 
