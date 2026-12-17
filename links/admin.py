@@ -55,7 +55,7 @@ class LinkItemForm(forms.ModelForm):
         allowed = Q(status__in=[Product.Status.ACTIVE, Product.Status.PAUSED])
         if self.instance.pk and self.instance.product_id:
             allowed |= Q(pk=self.instance.product_id)
-        self.fields["product"].queryset = Product.objects.filter(allowed)
+        self.fields["product"].queryset = Product.objects.filter(allowed).select_related("factory")
 
 
 class LinkItemFormSet(BaseInlineFormSet):
@@ -96,7 +96,8 @@ class LinkItemInline(TabularInline):
     verbose_name_plural = "productos y descuentos"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("product")
+        # Row labels use LinkItem.__str__ → "{product} en {link}" → product.factory (research.md §4).
+        return super().get_queryset(request).select_related("product__factory", "link")
 
     @admin.display(description="precio actual → final")
     def price_preview(self, obj: LinkItem) -> str:

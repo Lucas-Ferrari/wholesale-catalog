@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from catalog.models import Product, ProductImage
+from catalog.models import Factory, Product, ProductImage, factory_key
 
 pytestmark = pytest.mark.django_db
 
@@ -13,10 +13,16 @@ CHANGELIST = reverse("admin:catalog_product_changelist")
 ADD = reverse("admin:catalog_product_add")
 
 
+def _default_factory() -> Factory:
+    # Same default factory that the make_product fixture uses.
+    factory, _ = Factory.objects.get_or_create(name_key=factory_key("Fábrica Sur"), defaults={"name": "Fábrica Sur"})
+    return factory
+
+
 def _form_data(**overrides):
     data = {
         "name": "Zapatilla Runner",
-        "brand": "Fábrica Sur",
+        "factory": str(_default_factory().pk),
         "base_price": "48237.50",
         "currency": "ARS",
         "status": "active",

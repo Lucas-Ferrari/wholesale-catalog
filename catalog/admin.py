@@ -1,5 +1,5 @@
 """
-Products admin (contracts/admin.md § Products).
+Products and factories admin (contracts/admin.md § Products, § Factories).
 """
 
 from django import forms
@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Product, ProductImage
+from .models import Factory, Product, ProductImage
 from .templatetags.money import ars
 
 # Accounts exist only via `createsuperuser` / `changepassword` (constitution IV):
@@ -29,6 +29,14 @@ def _thumbnail(image: ProductImage | None, size: int = 56) -> str:
         size,
         size,
     )
+
+
+@admin.register(Factory)
+class FactoryAdmin(ModelAdmin):
+    """Minimal registration (tasks.md T008); the full factory screen comes with US1."""
+
+    search_fields = ["name"]
+    ordering = ["name_key"]
 
 
 class StatusFilter(admin.SimpleListFilter):
@@ -99,14 +107,14 @@ class ProductAdminForm(forms.ModelForm):
 class ProductAdmin(ModelAdmin):
     form = ProductAdminForm
     inlines = [ProductImageInline]
-    list_display = ["cover_thumbnail", "name", "brand", "price", "status", "updated_at"]
+    list_display = ["cover_thumbnail", "name", "factory", "price", "status", "updated_at"]
     list_display_links = ["name"]
-    list_filter = [StatusFilter, "brand", "category"]
-    search_fields = ["name", "brand", "sku"]
-    ordering = ["brand", "name"]
+    list_filter = [StatusFilter, "factory", "category"]
+    search_fields = ["name", "sku", "factory__name"]
+    ordering = ["factory__name_key", "name"]
     actions = ["pause_products", "reactivate_products", "soft_delete_products", "restore_products"]
     fieldsets = [
-        (None, {"fields": ["name", "brand", "base_price", "currency", "status"]}),
+        (None, {"fields": ["name", "factory", "base_price", "currency", "status"]}),
         (
             "Datos opcionales",
             {"fields": ["sku", "size_curve", "min_bundle_qty", "colors", "category", "description"]},
@@ -114,7 +122,7 @@ class ProductAdmin(ModelAdmin):
     ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("images")
+        return super().get_queryset(request).select_related("factory").prefetch_related("images")
 
     def get_search_results(self, request, queryset, search_term):
         """The link product picker offers only active and paused products (data-model.md § LinkItem)."""

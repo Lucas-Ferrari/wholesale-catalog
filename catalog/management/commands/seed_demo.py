@@ -17,13 +17,15 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from PIL import Image, ImageDraw
 
-from catalog.models import Product, ProductImage
+from catalog.models import Factory, Product, ProductImage, factory_key
 from links.models import ClientLink, LinkItem
 
 DEMO_SKU_PREFIX = "DEMO-"
 DEMO_CLIENT = "Cliente Demo"
+DEMO_FACTORY_CONTACT = "Demo · 11 5555-0000"
+DEMO_FACTORY_NOTES = "Fábrica de demostración"
 
-# name, brand, base price, discount %, category, colors, upper RGB, sole RGB
+# name, factory, base price, discount %, category, colors, upper RGB, sole RGB
 SHOES = [
     ("Runner Pro", "Andes Calzados", "48237.50", "15", "Zapatillas", "Negro, Blanco", (32, 32, 36), (240, 240, 240)),
     ("Urban Classic", "Andes Calzados", "39900.00", "10", "Zapatillas", "Blanco", (235, 235, 230), (60, 60, 60)),
@@ -67,6 +69,14 @@ def shoe_image(upper: tuple, sole: tuple, size: int = 1200) -> SimpleUploadedFil
     return SimpleUploadedFile("demo-shoe.png", buf.getvalue(), content_type="image/png")
 
 
+def demo_factory(name: str) -> Factory:
+    factory, _ = Factory.objects.get_or_create(
+        name_key=factory_key(name),
+        defaults={"name": name, "contact": DEMO_FACTORY_CONTACT, "notes": DEMO_FACTORY_NOTES},
+    )
+    return factory
+
+
 class Command(BaseCommand):
     help = "Create 10 demo shoes and a client link that shows them."
 
@@ -86,11 +96,14 @@ class Command(BaseCommand):
                 self.stdout.write(f"Link: {settings.SITE_URL}{link.public_path}")
             return
 
+        # Demo factories are kept on --reset (PROTECT) and reused on the next run.
+        factories = {name: demo_factory(name) for name in dict.fromkeys(shoe[1] for shoe in SHOES)}
+
         link = ClientLink.objects.create(client_label=DEMO_CLIENT)
-        for index, (name, brand, price, discount, category, colors, upper, sole) in enumerate(SHOES):
+        for index, (name, factory, price, discount, category, colors, upper, sole) in enumerate(SHOES):
             product = Product.objects.create(
                 name=name,
-                brand=brand,
+                factory=factories[factory],
                 base_price=Decimal(price),
                 sku=f"{DEMO_SKU_PREFIX}{index + 1:03d}",
                 size_curve=SIZE_CURVES[index % len(SIZE_CURVES)],

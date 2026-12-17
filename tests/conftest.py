@@ -34,17 +34,35 @@ def tmp_media(settings, tmp_path):
     return settings.MEDIA_ROOT
 
 
+DEFAULT_FACTORY = "Fábrica Sur"
+
+
 @pytest.fixture
-def make_product(db):
+def make_factory(db):
+    """make_factory(name=..., contact=..., notes=...); the same name (any case/spaces) → same factory."""
+    from catalog.models import Factory, factory_key
+
+    def _make(name: str = DEFAULT_FACTORY, contact: str = "", notes: str = ""):
+        factory, _ = Factory.objects.get_or_create(
+            name_key=factory_key(name), defaults={"name": name, "contact": contact, "notes": notes}
+        )
+        return factory
+
+    return _make
+
+
+@pytest.fixture
+def make_product(db, make_factory):
     from catalog.models import Product
 
     def _make(**overrides):
         data = {
             "name": "Zapatilla Runner",
-            "brand": "Fábrica Sur",
             "base_price": Decimal("48237.50"),
         }
         data.update(overrides)
+        if "factory" not in data:
+            data["factory"] = make_factory(DEFAULT_FACTORY)
         if isinstance(data["base_price"], (int, str)):
             data["base_price"] = Decimal(str(data["base_price"]))
         return Product.objects.create(**data)
