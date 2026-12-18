@@ -7,6 +7,10 @@ a chosen set of products with their own discounts.
   (Unfold theme).
 - **Clients** open their link from WhatsApp, with no login, and see a mobile-first catalog with
   live prices: base price struck through, discounted price bigger, unavailable products last.
+- **Factories** (fábricas) group products by supplier, with contact and notes. They are
+  admin-only and never shown to clients. Products can be entered in bulk on a factory's page.
+- **Dark mode** on the client page: follows the phone's setting (no JavaScript needed), with a
+  toggle whose choice is remembered on the device.
 
 Stack: Django 6.1 on Python 3.14, SQLite (WAL) backed up continuously with Litestream, one Docker
 image on Railway. Why each piece was chosen: `specs/001-wholesale-catalog-mvp/research.md`.
@@ -73,6 +77,10 @@ then `python manage.py createsuperuser`. There is no sign-up page and no user sc
 admin, on purpose.
 
 Step-by-step deploy and the restore drill: `specs/001-wholesale-catalog-mvp/quickstart.md`.
+
+Feature 002 (factories) includes a data migration from the old product brand field: deploy it
+only through the backup-gated steps in
+`specs/002-fabricas-modo-oscuro/quickstart.md` § Deploy.
 
 ## Backups and restore
 

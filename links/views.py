@@ -4,6 +4,7 @@ Public views (contracts/public-routes.md). Read-only: GET/HEAD only (constitutio
 
 import re
 from dataclasses import dataclass
+from functools import wraps
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from django.http import (
 )
 from django.shortcuts import render
 from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 
 from catalog.models import Product, ProductImage
@@ -57,6 +59,21 @@ def _private(response: HttpResponse) -> HttpResponse:
     return response
 
 
+def _private_view(view):
+    """Private headers on every response of a link URL, including require_safe's 405."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        return _private(view(request, *args, **kwargs))
+
+    return wrapper
+
+
+# Public views are csrf_exempt: they never change state (GET/HEAD only), and without the
+# exemption CsrfViewMiddleware answers a real browser's POST with 403 before `require_safe` can
+# give the contract's 405 (contracts/public-routes.md). The admin keeps CSRF protection.
+
+
 def _page(request: HttpRequest, template: str, context: dict | None = None, status: int = 200) -> HttpResponse:
     context = {"site_name": settings.SITE_NAME, **(context or {})}
     return _private(render(request, template, context, status=status))
@@ -84,6 +101,8 @@ def _absolute(path: str) -> str:
     return f"{settings.SITE_URL}{path}"
 
 
+@csrf_exempt
+@_private_view
 @require_safe
 def link_detail(request: HttpRequest, code: str, name: str | None = None) -> HttpResponse:
     link = ClientLink.objects.filter(code=code).first()
@@ -118,6 +137,7 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
     )
 
 
+@csrf_exempt
 @require_safe
 def rendition(request: HttpRequest, filename: str) -> HttpResponse:
     """Serve WebP renditions only. Originals have no public route (FR-003a)."""
@@ -131,6 +151,7 @@ def rendition(request: HttpRequest, filename: str) -> HttpResponse:
     return response
 
 
+@csrf_exempt
 @require_safe
 def healthz(request: HttpRequest) -> HttpResponse:
     try:

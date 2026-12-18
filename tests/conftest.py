@@ -29,6 +29,17 @@ def _plain_static_storage(settings):
 
 
 @pytest.fixture
+def csrf_client():
+    """A client that enforces CSRF like a real browser (Django's default test client skips it).
+
+    Public routes must answer non-GET/HEAD methods with 405, not CsrfViewMiddleware's 403.
+    """
+    from django.test import Client
+
+    return Client(enforce_csrf_checks=True)
+
+
+@pytest.fixture
 def tmp_media(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path / "media"
     return settings.MEDIA_ROOT

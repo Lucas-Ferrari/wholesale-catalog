@@ -290,8 +290,9 @@ is triggered.
   - Confirmation form contract (checked against Django 6.1 `options.py`): the changelist only
     runs an action from a confirmation POST when `_selected_action` is present **and non-empty**
     (`changelist_view`: the "actions with confirmation" branch requires `ACTION_CHECKBOX_NAME in
-    request.POST` and a non-empty `selected`; `response_action` then bails with "Items must be
-    selected…" if nothing is selected and `select_across` is false). The form therefore:
+    request.POST` and a non-empty `selected`; when `_selected_action` is absent the branch is
+    skipped entirely and the changelist re-renders with **no warning**, a silent no-op; verified
+    against Django 6.1.4). The form therefore:
     - posts to the **changelist URL with its current querystring** (`request.get_full_path()`),
       so filters/search are reapplied when Django rebuilds the queryset;
     - always includes `action=assign_factory` and `post=yes`, and **never** an `index` field (its
@@ -305,8 +306,8 @@ is triggered.
       (`TooManyFieldsSent`, 400); that can only happen if the admin hand-picks more rows than one
       changelist page shows, which the default `list_per_page = 100` prevents.
   - Test: a confirmation POST with `select_across=1` and an empty `_selected_action` performs no
-    change and shows Django's "Items must be selected…" warning (documents why the template always
-    sends ids); the same POST with one id moves every product of the filtered list.
+    change and shows no message at all, a silent no-op (documents why the template always sends
+    ids); the same POST with one id moves every product of the filtered list.
   - Confirm (with `post`): validate the form; `changed = queryset.exclude(factory=target)
     .update(factory=target, updated_at=now())`; `unchanged = total − changed`. Messages:
     "{changed} producto(s) asignado(s) a «{factory}»." and, if any, "{unchanged} producto(s) ya

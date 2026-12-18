@@ -66,6 +66,9 @@ parameter, no request (FR-216).
 ## Unchanged, restated for clarity
 
 - Headers on all link pages: `no-store`, `noindex, nofollow`, `no-referrer`.
+- Methods other than GET/HEAD get **405** (`Allow: GET, HEAD`) from a real browser too: the
+  public views are `csrf_exempt` (they never change state), so CSRF can't turn it into a 403.
+  On link URLs the 405 also carries the three private headers. The admin keeps CSRF protection.
 - 410/404/429 pages carry only `og:site_name` and a generic `og:title`.
 - No admin assets on public pages; `theme.js` and `catalog.css` are public static files under
   `static/public/` and contain no data.

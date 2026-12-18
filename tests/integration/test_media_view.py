@@ -37,13 +37,13 @@ def test_original_uploads_are_not_reachable(client, make_product, make_image_fil
     assert client.get(f"/media/r/{image.original.name.split('/')[-1]}").status_code == 404
 
 
-def test_rendition_view_only_allows_get(client, make_product, make_image_file, tmp_media):
+def test_rendition_view_only_allows_get(client, csrf_client, make_product, make_image_file, tmp_media):
     image = ProductImage.objects.create(product=make_product(), original=make_image_file())
-    assert client.post(f"/media/r/{image.rendition_480_filename}").status_code == 405
+    assert csrf_client.post(f"/media/r/{image.rendition_480_filename}").status_code == 405
 
 
-def test_healthz(client):
+def test_healthz(client, csrf_client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.content == b"ok"
-    assert client.post("/healthz").status_code == 405
+    assert csrf_client.post("/healthz").status_code == 405

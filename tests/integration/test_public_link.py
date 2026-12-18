@@ -155,12 +155,29 @@ def test_unknown_code_returns_404_without_admin_links(client):
     assert "/admin" not in html
 
 
-@pytest.mark.parametrize("method", ["post", "put", "delete"])
-def test_only_get_and_head_are_allowed(client, make_product, make_link, method):
+@pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
+def test_only_get_and_head_are_allowed(csrf_client, make_product, make_link, method):
     link = make_link(items=[(make_product(), "0")])
-    assert getattr(client, method)(link.public_path).status_code == 405
+    response = getattr(csrf_client, method)(link.public_path)
+    assert response.status_code == 405
+    assert response["Allow"] == "GET, HEAD"
+    # Link URLs keep the private headers in every outcome (contracts/public-routes.md).
+    assert response["Cache-Control"] == "no-store"
+    assert response["X-Robots-Tag"] == "noindex, nofollow"
+    assert response["Referrer-Policy"] == "no-referrer"
+
+
+def test_post_to_an_unknown_code_is_405_and_not_counted(csrf_client):
+    for _ in range(25):  # more than the failed-lookup limit
+        assert csrf_client.post("/c/zzzzzzzz/").status_code == 405
+    assert csrf_client.get("/c/zzzzzzzz/").status_code == 404
 
 
 def test_head_is_allowed(client, make_product, make_link):
     link = make_link(items=[(make_product(), "0")])
     assert client.head(link.public_path).status_code == 200
+
+
+def test_admin_keeps_csrf_protection(csrf_client):
+    response = csrf_client.post("/admin/login/", {"username": "x", "password": "y"})
+    assert response.status_code == 403

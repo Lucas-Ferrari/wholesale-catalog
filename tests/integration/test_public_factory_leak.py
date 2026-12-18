@@ -178,9 +178,9 @@ def test_head_unknown_code(client, catalog):
 
 
 @pytest.mark.parametrize("name", ["active", "redirect", "deactivated", "expired", "rendition", "healthz"])
-def test_post_is_refused(client, catalog, name):
+def test_post_is_refused(csrf_client, catalog, name):
     path, _ = _public_paths(catalog)[name]
-    response, queries = _request(client, "post", path)
+    response, queries = _request(csrf_client, "post", path)
     assert response.status_code == 405
     _assert_no_factory_data(response, queries)
 

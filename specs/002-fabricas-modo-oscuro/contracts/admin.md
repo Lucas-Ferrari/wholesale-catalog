@@ -31,7 +31,7 @@ Appears in the sidebar under **Catálogo** as **Fábricas**.
 | Behavior | Requirement |
 |---|---|
 | Rows listed | The factory's **non-deleted** products (active + paused), ordered by name; 50 per inline page |
-| Empty rows | 3 on every page, plus the inline's add-row button to add more (Django es-AR text "Agregar otro/a producto", from the inline's `verbose_name`) |
+| Empty rows | 3 on every page, plus the inline's add-row button to add more (Django es-AR text "Agregar otro/a Producto": Django capitalizes the inline's `verbose_name`) |
 | Columns | nombre / modelo*, precio base*, SKU / código, curva de talles, colores, estado (read-only), link to the full product form |
 | New rows | Saved as `active`, currency `ARS`, factory = this factory, no images |
 | Validation | Same as the product form: name required; base price required, > 0 ("El precio debe ser mayor a 0."), max 2 decimals; max lengths |

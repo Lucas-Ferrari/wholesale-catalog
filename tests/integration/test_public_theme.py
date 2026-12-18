@@ -157,9 +157,9 @@ def test_headers_unchanged_and_no_cookie(client, make_product, make_link, page, 
 
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
-def test_public_route_stays_read_only(client, make_product, make_link, method):
+def test_public_route_stays_read_only(csrf_client, make_product, make_link, method):
     link = make_link(items=[(make_product(), "0")])
-    assert getattr(client, method)(link.public_path).status_code == 405
+    assert getattr(csrf_client, method)(link.public_path).status_code == 405
 
 
 def test_theme_js_budget_and_no_network_or_cookies():
