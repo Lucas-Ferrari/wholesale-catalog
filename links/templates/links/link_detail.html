@@ -91,7 +91,21 @@
             {% else %}
               <p class="detail__unavailable">No disponible</p>
             {% endif %}
-            {% include "links/_product_info.html" with product=card.product %}
+            {% if card.color_options %}
+              <div class="colors" aria-label="Colores">
+                <span class="colors__label">Colores</span>
+                <div class="colors__list">
+                  {% for name, photo in card.color_options %}
+                    {% if photo %}
+                      <a class="chip chip--link" href="#foto-{{ card.product.pk }}-{{ photo }}">{{ name }}</a>
+                    {% else %}
+                      <span class="chip">{{ name }}</span>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+            {% include "links/_product_info.html" with product=card.product hide_colors=True %}
           </div>
         </div>
       {% endif %}

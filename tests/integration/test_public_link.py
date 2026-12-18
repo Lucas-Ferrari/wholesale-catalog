@@ -208,3 +208,25 @@ def test_product_with_images_has_detail_popover_with_every_photo(client, make_pr
 def test_product_without_images_has_no_detail_popover(client, make_product, make_link):
     html = _html(client.get(make_link(items=[(make_product(), "0")]).public_path))
     assert "popover" not in html
+
+
+def test_color_with_photo_links_to_it_and_color_without_photo_is_plain(
+    client, make_product, make_link, make_image_file, tmp_media
+):
+    product = make_product(name="Colores", colors="Negro, Blanco")
+    ProductImage.objects.create(product=product, original=make_image_file(), position=0)
+    ProductImage.objects.create(product=product, original=make_image_file(), position=1, color="Negro")
+    html = _html(client.get(make_link(items=[(product, "0")]).public_path))
+    assert f'<a class="chip chip--link" href="#foto-{product.pk}-2">Negro</a>' in html
+    assert '<span class="chip">Blanco</span>' in html
+
+
+def test_image_color_must_be_one_of_the_product_colors(make_product, make_image_file, tmp_media):
+    from django.core.exceptions import ValidationError
+
+    product = make_product(colors="Negro, Blanco")
+    image = ProductImage(product=product, original=make_image_file(), color="negro")
+    image.clean()
+    assert image.color == "Negro"
+    with pytest.raises(ValidationError):
+        ProductImage(product=product, original=make_image_file(), color="Rojo").clean()

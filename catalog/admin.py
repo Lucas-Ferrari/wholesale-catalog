@@ -159,7 +159,7 @@ class StatusFilter(admin.SimpleListFilter):
 
 class ProductImageInline(TabularInline):
     model = ProductImage
-    fields = ["preview", "original", "position"]
+    fields = ["preview", "original", "color", "position"]
     readonly_fields = ["preview"]
     extra = 1
     max_num = 5

@@ -144,6 +144,17 @@ class Product(models.Model):
         return current == new or new in cls.TRANSITIONS.get(current, set())
 
     @property
+    def color_list(self) -> list[str]:
+        """Colors as typed in `colors` (comma-separated), blanks and repeats dropped."""
+        seen, result = set(), []
+        for raw in self.colors.split(","):
+            name = raw.strip()
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                result.append(name)
+        return result
+
+    @property
     def cover(self) -> "ProductImage | None":
         """First image by position (uses prefetched images when available)."""
         images = list(self.images.all())
@@ -161,6 +172,12 @@ class ProductImage(models.Model):
     rendition_480 = models.CharField(max_length=255, blank=True, editable=False)
     rendition_1200 = models.CharField(max_length=255, blank=True, editable=False)
     position = models.PositiveSmallIntegerField("orden", default=0)
+    color = models.CharField(
+        "color",
+        max_length=60,
+        blank=True,
+        help_text="Opcional: uno de los colores del producto. Al elegir ese color se muestra esta foto.",
+    )
     created_at = models.DateTimeField("subida", auto_now_add=True)
 
     class Meta:
@@ -198,6 +215,13 @@ class ProductImage(models.Model):
 
     def clean(self) -> None:
         super().clean()
+        self.color = self.color.strip()
+        product = self.product if self.product_id or "product" in self._state.fields_cache else None
+        if self.color and product is not None:
+            match = next((c for c in product.color_list if c.casefold() == self.color.casefold()), None)
+            if match is None:
+                raise ValidationError({"color": "Tiene que ser uno de los colores cargados en el producto."})
+            self.color = match
         if self.product_id is None:
             return
         others = ProductImage.objects.filter(product_id=self.product_id).exclude(pk=self.pk)

@@ -44,6 +44,15 @@ class Card:
     images: tuple[ProductImage, ...] = ()
 
     @property
+    def color_options(self) -> list[tuple[str, int | None]]:
+        """Each product color with the 1-based number of its photo in the gallery (None: no photo)."""
+        photo_for = {}
+        for number, image in enumerate(self.images, start=1):
+            if image.color:
+                photo_for.setdefault(image.color.casefold(), number)
+        return [(name, photo_for.get(name.casefold())) for name in self.product.color_list]
+
+    @property
     def has_discount(self) -> bool:
         return self.discount_pct > 0
 
