@@ -1,0 +1,59 @@
+{% extends "admin/base_site.html" %}
+{% load l10n unfold %}
+{% comment %}
+"Asignar fábrica" confirmation page (contracts/admin.md; research.md §9). Styled like Unfold's
+delete_selected_confirmation.html.
+
+Form contract: Django only runs a confirmed action when the POST goes to the changelist (with its
+querystring, so filters/search rebuild the same queryset), carries `action` and at least one
+`_selected_action`, and has NO `index` field. With "select all N" it also carries `select_across=1`
+(Django then uses the whole filtered list; the page ids are still sent so the list isn't empty).
+{% endcomment %}
+
+{% block extrahead %}
+    {{ block.super }}
+    {{ media }}
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }} app-{{ opts.app_label }} model-{{ opts.model_name }} assign-factory-confirmation{% endblock %}
+
+{% block content %}
+    <div class="border border-base-200 rounded-default shadow-xs dark:border-base-800">
+        <p class="font-semibold p-4 text-font-important-light dark:text-font-important-dark">
+            Vas a asignar {{ total }} producto(s) a una fábrica.
+        </p>
+
+        <div class="border-t border-base-200 p-4 dark:border-base-800">
+            <ul class="leading-relaxed">
+                {% for product in preview %}
+                    <li>{{ product.name }} <span class="text-font-subtle-light dark:text-font-subtle-dark">— {{ product.factory.name }}</span></li>
+                {% endfor %}
+                {% if rest %}
+                    <li>y {{ rest }} más</li>
+                {% endif %}
+            </ul>
+        </div>
+
+        <form method="post" action="{{ form_url }}" data-assign-factory="confirm" class="border-t border-base-200 px-4 py-3 dark:border-base-800">
+            {% csrf_token %}
+
+            {% for pk in selected_ids %}
+                <input type="hidden" name="{{ action_checkbox_name }}" value="{{ pk|unlocalize }}">
+            {% endfor %}
+            {% if select_across %}
+                <input type="hidden" name="select_across" value="1">
+            {% endif %}
+            <input type="hidden" name="action" value="assign_factory">
+            <input type="hidden" name="post" value="yes">
+
+            <div class="max-w-md">
+                {% include "unfold/helpers/field.html" with field=form.factory %}
+            </div>
+
+            <div class="flex items-center gap-2">
+                {% component "unfold/components/button.html" with submit=1 %}Asignar{% endcomponent %}
+                {% component "unfold/components/button.html" with href=form_url variant="default" extra_attrs='data-assign-factory="cancel"' %}Cancelar{% endcomponent %}
+            </div>
+        </form>
+    </div>
+{% endblock %}

@@ -1,0 +1,29 @@
+# Project translations for strings that third-party apps ship only in English.
+# django-unfold 0.112 has no es-AR catalog; Django's own catalog covers the rest of the admin.
+# After editing: msgfmt -o locale/es_AR/LC_MESSAGES/django.mo locale/es_AR/LC_MESSAGES/django.po
+# (the compiled .mo is committed: the image has no gettext tools).
+msgid ""
+msgstr ""
+"Project-Id-Version: wholesale-catalog\n"
+"Language: es_AR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: unfold/templates/unfold/helpers/change_list_filter_actions.html
+msgid "Apply Filters"
+msgstr "Aplicar filtros"
+
+#: unfold/templates/unfold/helpers/change_list_filter_button.html
+msgid "Filters"
+msgstr "Filtros"
+
+#: unfold/templates/admin/search_form.html
+msgid "Type to search"
+msgstr "Escribí para buscar"
+
+# Django 6 blank choice label (django/db/models/fields/__init__.py BLANK_CHOICE_LABEL), not yet
+# in Django's es_AR catalog. Shown in the actions bar and the "Asignar fábrica" select.
+msgid "- Select an option -"
+msgstr "- Elegí una opción -"

@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from catalog.models import Factory, Product, ProductImage, factory_key
+from tests.integration.html_forms import parse_form
 
 pytestmark = pytest.mark.django_db
 
@@ -228,3 +229,71 @@ def test_changelist_query_count_does_not_grow_with_rows(admin_client, make_facto
         make_product(name=f"Después {index}", factory=make_factory(f"Fábrica {index}"))
     many = _changelist_queries(admin_client)
     assert many == few
+
+
+# --- Filter form keeps the other active filters (review finding: estado was dropped) -------
+
+
+def _filter_form(html: str):
+    """What the browser submits when the admin presses "Aplicar filtros"."""
+    return parse_form(html, "filter-form")
+
+
+@pytest.mark.parametrize("estado", ["deleted", "paused"])
+def test_applying_the_factory_dropdown_keeps_the_status_filter(admin_client, make_factory, make_product, estado):
+    pampa, sur = make_factory("Pampa"), make_factory("Calzados Sur")
+    wanted = make_product(name="Bota", factory=pampa, status=estado)
+    make_product(name="Activa", factory=pampa)
+    make_product(name="Otra", factory=sur, status=estado)
+
+    page = admin_client.get(CHANGELIST, {"estado": estado, "q": "o"})
+    form = _filter_form(page.content.decode())
+    assert form.data.get("estado") == [estado], form.data
+    assert form.data.get("q") == ["o"]
+
+    # The admin picks a factory in the dropdown and presses the apply button.
+    submitted = {**form.data, "factory__id__exact": [str(pampa.pk)]}
+    response = admin_client.get(CHANGELIST, submitted)
+    assert list(response.context["cl"].queryset) == [wanted]
+
+
+def test_applying_the_filter_form_keeps_the_category_filter(admin_client, make_factory, make_product):
+    pampa = make_factory("Pampa")
+    make_factory("Calzados Sur")
+    wanted = make_product(name="Bota", factory=pampa, category="Botas")
+    make_product(name="Runner", factory=pampa, category="Zapatillas")
+    make_product(name="Otra", factory=make_factory("Calzados Sur"), category="Botas")
+
+    page = admin_client.get(CHANGELIST, {"category": "Botas"})
+    assert list(page.context["cl"].queryset) != [wanted]  # both "Botas" products
+    form = _filter_form(page.content.decode())
+    assert form.data.get("category") == ["Botas"], form.data
+
+    response = admin_client.get(CHANGELIST, {**form.data, "factory__id__exact": [str(pampa.pk)]})
+    assert list(response.context["cl"].queryset) == [wanted]
+
+
+def test_empty_status_parameter_means_without_deleted(admin_client, make_product):
+    visible = make_product(name="Visible")
+    make_product(name="Borrado", status=Product.Status.DELETED)
+    response = admin_client.get(CHANGELIST, {"estado": ""})
+    assert list(response.context["cl"].queryset) == [visible]
+    assert "estado" not in _filter_form(response.content.decode()).data
+
+
+def test_default_status_is_not_carried_by_the_filter_form(admin_client, make_factory, make_product):
+    make_product(factory=make_factory("Pampa"))
+    make_product(factory=make_factory("Calzados Sur"))
+    form = _filter_form(admin_client.get(CHANGELIST).content.decode())
+    assert "estado" not in form.data
+
+
+def test_filter_apply_button_is_in_spanish(admin_client, make_factory, make_product):
+    make_product(factory=make_factory("Pampa"))
+    make_product(factory=make_factory("Calzados Sur"))
+    html = admin_client.get(CHANGELIST).content.decode()
+    assert "Aplicar filtros" in html  # locale/es_AR: Unfold ships no es-AR catalog
+    assert "Apply Filters" not in html
+    assert "Filtros" in html and "Filters" not in html
+    assert "Escribí para buscar" in html and "Type to search" not in html
+    assert "- Elegí una opción -" in html  # actions bar (Django 6 label missing from es_AR)

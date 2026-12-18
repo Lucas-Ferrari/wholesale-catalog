@@ -138,3 +138,55 @@ def test_factory_fixture_is_really_linked(catalog):
     """Guards the tests above: the sentinel factory is the product's factory."""
     assert catalog["product"].factory.name == SENTINELS[0]
     assert catalog["product"].base_price == Decimal("48237.50")
+
+
+# --- Other methods and outcomes (HEAD, POST → 405, missing rendition → 404) ----------------
+
+
+def _public_paths(catalog) -> dict[str, tuple[str, int]]:
+    link = catalog["active"]
+    return {
+        "active": (link.public_path, 200),
+        "redirect": (f"/c/{link.code}/", 301),
+        "deactivated": (catalog["deactivated"].public_path, 410),
+        "expired": (catalog["expired"].public_path, 410),
+        "rendition": (reverse("rendition", args=[catalog["cover"].rendition_480_filename]), 200),
+        "healthz": ("/healthz", 200),
+    }
+
+
+def _request(client, method: str, path: str, **extra):
+    with CaptureQueriesContext(connection) as queries:
+        response = getattr(client, method)(path, **extra)
+    return response, [query["sql"].lower() for query in queries]
+
+
+@pytest.mark.parametrize("name", ["active", "redirect", "deactivated", "expired", "rendition", "healthz"])
+def test_head_requests(client, catalog, name):
+    path, status = _public_paths(catalog)[name]
+    response, queries = _request(client, "head", path)
+    assert response.status_code == status
+    _assert_no_factory_data(response, queries, check_body=False)
+    body = b"".join(response.streaming_content) if response.streaming else response.content
+    assert not body  # HEAD never carries a body
+
+
+def test_head_unknown_code(client, catalog):
+    response, queries = _request(client, "head", "/c/zzzzzzzz/", REMOTE_ADDR="198.51.100.23")
+    assert response.status_code == 404
+    _assert_no_factory_data(response, queries, check_body=False)
+
+
+@pytest.mark.parametrize("name", ["active", "redirect", "deactivated", "expired", "rendition", "healthz"])
+def test_post_is_refused(client, catalog, name):
+    path, _ = _public_paths(catalog)[name]
+    response, queries = _request(client, "post", path)
+    assert response.status_code == 405
+    _assert_no_factory_data(response, queries)
+
+
+def test_missing_rendition(client, catalog):
+    missing = "0" * 32 + "-480.webp"
+    response, queries = _request(client, "get", reverse("rendition", args=[missing]))
+    assert response.status_code == 404
+    _assert_no_factory_data(response, queries)

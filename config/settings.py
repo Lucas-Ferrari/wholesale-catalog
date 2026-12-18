@@ -171,6 +171,8 @@ UNFOLD = {
 LANGUAGE_CODE = "es-ar"
 TIME_ZONE = "America/Argentina/Buenos_Aires"
 USE_I18N = True
+# Overrides for strings third-party apps ship only in English (django-unfold has no es-AR catalog).
+LOCALE_PATHS = [BASE_DIR / "locale"]
 USE_TZ = True
 
 
