@@ -190,3 +190,19 @@ def test_select_across_without_any_selected_id_changes_nothing(admin_client, fac
     assert response.status_code == 200
     assert Product.objects.filter(factory=sur).count() == len(products)
     assert not any("asignado" in message for message in _messages(response))
+
+
+def test_confirm_with_nothing_left_in_the_selection_warns(admin_client, factories, make_product):
+    """The selection can empty out between the two POSTs (e.g. another admin moved the product
+    out of the filtered list): say so instead of showing no message at all."""
+    sur, pampa = factories
+    product = make_product(name="Sur 1", factory=sur)
+    query = "?" + urlencode({"factory__id__exact": sur.pk})
+    page = _start(admin_client, [product], query)
+    Product.objects.filter(pk=product.pk).update(factory=pampa)  # no longer matches the filter
+
+    response = _confirm(admin_client, page, sur)
+
+    assert _messages(response) == ["No había productos seleccionados."]
+    product.refresh_from_db()
+    assert product.factory == pampa

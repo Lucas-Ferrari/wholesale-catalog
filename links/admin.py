@@ -209,12 +209,12 @@ class ClientLinkAdmin(ModelAdmin):
             return "Se genera al guardar."
         return _copyable(public_url(obj))
 
-    @admin.action(description="Desactivar")
+    @admin.action(description="Desactivar", permissions=["change"])
     def deactivate_links(self, request, queryset):
         updated = queryset.update(is_active=False, updated_at=timezone.now())
         self.message_user(request, f"{updated} link(s) desactivado(s).", messages.SUCCESS)
 
-    @admin.action(description="Reactivar")
+    @admin.action(description="Reactivar", permissions=["change"])
     def reactivate_links(self, request, queryset):
         updated = queryset.update(is_active=True, updated_at=timezone.now())
         self.message_user(request, f"{updated} link(s) reactivado(s).", messages.SUCCESS)

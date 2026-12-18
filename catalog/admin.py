@@ -291,19 +291,19 @@ class ProductAdmin(ModelAdmin):
                 request, f"{skipped} producto(s) no se modificaron (estado no compatible).", messages.WARNING
             )
 
-    @admin.action(description="Pausar")
+    @admin.action(description="Pausar", permissions=["change"])
     def pause_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.PAUSED, "pausados")
 
-    @admin.action(description="Reactivar")
+    @admin.action(description="Reactivar", permissions=["change"])
     def reactivate_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.ACTIVE, "reactivados")
 
-    @admin.action(description="Eliminar")
+    @admin.action(description="Eliminar", permissions=["change"])
     def soft_delete_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.DELETED, "eliminados")
 
-    @admin.action(description="Restaurar (queda pausado)")
+    @admin.action(description="Restaurar (queda pausado)", permissions=["change"])
     def restore_products(self, request, queryset):
         restorable = queryset.filter(status=Product.Status.DELETED)
         self._transition(request, restorable, Product.Status.PAUSED, "restaurados")
@@ -312,7 +312,7 @@ class ProductAdmin(ModelAdmin):
 
     # --- Factory action (FR-211; research.md §9) -------------------------------------------
 
-    @admin.action(description="Asignar fábrica")
+    @admin.action(description="Asignar fábrica", permissions=["change"])
     def assign_factory(self, request, queryset):
         """Move the selection to one factory after a confirmation page.
 
@@ -324,6 +324,10 @@ class ProductAdmin(ModelAdmin):
         if form.is_bound and form.is_valid():
             target = form.cleaned_data["factory"]
             total = queryset.count()
+            if not total:
+                # e.g. "select all" over a filter that no longer matches anything.
+                self.message_user(request, "No había productos seleccionados.", messages.WARNING)
+                return None
             changed = (
                 Product.objects.filter(pk__in=queryset.values("pk"))
                 .exclude(factory=target)

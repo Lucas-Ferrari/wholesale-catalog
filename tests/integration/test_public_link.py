@@ -100,7 +100,11 @@ def test_link_page_headers(client, make_product, make_link):
     html = _html(response)
     assert '<meta name="robots" content="noindex, nofollow">' in html
     assert "/static/admin/" not in html
-    assert "<script" not in html
+    # 002 (US4) allows exactly two scripts, both theme-only: the inline head script and the
+    # deferred static theme.js (tests/integration/test_public_theme.py has the full contract).
+    assert html.count("<script") == 2
+    assert html.count("<script>") == 1
+    assert re.search(r'<script src="[^"]*public/theme\.js" defer></script>', html)
 
 
 def test_open_graph_tags_on_active_links(client, make_product, make_link, make_image_file, tmp_media, settings):
