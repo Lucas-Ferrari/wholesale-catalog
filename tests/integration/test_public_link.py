@@ -191,3 +191,20 @@ def test_head_is_allowed(client, make_product, make_link):
 def test_admin_keeps_csrf_protection(csrf_client):
     response = csrf_client.post("/admin/login/", {"username": "x", "password": "y"})
     assert response.status_code == 403
+
+
+def test_product_with_images_has_detail_popover_with_every_photo(client, make_product, make_link, make_image_file, tmp_media):
+    product = make_product(name="Galería")
+    for position in range(3):
+        ProductImage.objects.create(product=product, original=make_image_file(), position=position)
+    html = _html(client.get(make_link(items=[(product, "0")]).public_path))
+    assert f'popovertarget="detalle-{product.pk}"' in html
+    assert f'id="detalle-{product.pk}" popover' in html
+    assert html.count('class="detail__image"') == 3
+    assert html.count('class="detail__thumb"') == 3
+    assert "3 fotos" in html
+
+
+def test_product_without_images_has_no_detail_popover(client, make_product, make_link):
+    html = _html(client.get(make_link(items=[(make_product(), "0")]).public_path))
+    assert "popover" not in html

@@ -41,6 +41,7 @@ class Card:
     discount_pct: Decimal
     final_price: Decimal
     position: int
+    images: tuple[ProductImage, ...] = ()
 
     @property
     def has_discount(self) -> bool:
@@ -90,6 +91,7 @@ def _cards(link: ClientLink) -> list[Card]:
             discount_pct=item.discount_pct,
             final_price=final_price(item.product.base_price, item.discount_pct),
             position=item.position,
+            images=tuple(image for image in item.product.images.all() if image.rendition_1200),
         )
         for item in items
     ]
