@@ -51,3 +51,10 @@ def test_invalid_discount_shows_the_form_again(admin_client, make_product):
     response = _confirm(admin_client, page, client_label="X", discount_pct="80", expires_on="")
     assert response.status_code == 200
     assert not ClientLink.objects.exists()
+
+
+def test_product_list_offers_list_and_grid_views(admin_client, make_product):
+    make_product()
+    html = admin_client.get(CHANGELIST).content.decode()
+    assert 'data-product-view="list"' in html
+    assert 'data-product-view="grid"' in html
