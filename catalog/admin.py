@@ -7,14 +7,22 @@ from django.contrib import admin, messages
 from django.contrib.admin import helpers
 from django.contrib.admin.options import ActionLocation
 from django.contrib.auth.models import Group, User
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import transaction
 from django.db.models import Count, Q
+from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.contrib.filters.admin import RelatedDropdownFilter
-from unfold.widgets import UnfoldAdminSelectWidget
+from unfold.widgets import (
+    UnfoldAdminDecimalFieldWidget,
+    UnfoldAdminSelectWidget,
+    UnfoldAdminSingleDateWidget,
+    UnfoldAdminTextInputWidget,
+)
 
 from .models import Factory, Product, ProductImage
 from .templatetags.money import ars
@@ -202,6 +210,20 @@ class AssignFactoryForm(forms.Form):
     )
 
 
+class CreateLinkForm(forms.Form):
+    client_label = forms.CharField(label="Cliente", max_length=120, widget=UnfoldAdminTextInputWidget)
+    discount_pct = forms.DecimalField(
+        label="Descuento % para todos",
+        initial=0,
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0), MaxValueValidator(60)],
+        widget=UnfoldAdminDecimalFieldWidget,
+        help_text="Entre 0 y 60. Después podés cambiarlo producto por producto.",
+    )
+    expires_on = forms.DateField(label="Vence el", required=False, widget=UnfoldAdminSingleDateWidget)
+
+
 ASSIGN_PREVIEW_LIMIT = 50
 
 
@@ -225,6 +247,7 @@ class ProductAdmin(ModelAdmin):
         "soft_delete_products",
         "restore_products",
         "assign_factory",
+        "create_link",
     ]
     fieldsets = [
         (None, {"fields": ["name", "factory", "base_price", "currency", "status"]}),
@@ -358,3 +381,51 @@ class ProductAdmin(ModelAdmin):
             "media": self.media + form.media,
         }
         return TemplateResponse(request, "admin/catalog/product/assign_factory.html", context)
+
+    # --- Client link from a selection -----------------------------------------------------------
+
+    def has_create_link_permission(self, request) -> bool:
+        return request.user.has_perm("links.add_clientlink")
+
+    @admin.action(description="Crear link para cliente", permissions=["create_link"])
+    def create_link(self, request, queryset):
+        """Create a client link with the selected products (deleted ones are left out)."""
+        from links.models import ClientLink, LinkItem
+
+        products = list(queryset.not_deleted())
+        form = CreateLinkForm(request.POST if "post" in request.POST else None)
+        if form.is_bound and form.is_valid():
+            if not products:
+                self.message_user(request, "No había productos disponibles para el link.", messages.WARNING)
+                return None
+            with transaction.atomic():
+                link = ClientLink.objects.create(
+                    client_label=form.cleaned_data["client_label"],
+                    expires_on=form.cleaned_data["expires_on"],
+                )
+                LinkItem.objects.bulk_create(
+                    LinkItem(link=link, product=product, discount_pct=form.cleaned_data["discount_pct"], position=n)
+                    for n, product in enumerate(products)
+                )
+            self.message_user(
+                request, f"Link para «{link.client_label}» creado con {len(products)} producto(s).", messages.SUCCESS
+            )
+            return HttpResponseRedirect(reverse("admin:links_clientlink_change", args=[link.pk]))
+
+        skipped = queryset.count() - len(products)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Crear link para cliente",
+            "opts": self.opts,
+            "form": form,
+            "total": len(products),
+            "skipped": skipped,
+            "preview": products[:ASSIGN_PREVIEW_LIMIT],
+            "rest": max(len(products) - ASSIGN_PREVIEW_LIMIT, 0),
+            "selected_ids": request.POST.getlist(helpers.ACTION_CHECKBOX_NAME),
+            "select_across": request.POST.get("select_across") == "1",
+            "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+            "form_url": request.get_full_path(),
+            "media": self.media + form.media,
+        }
+        return TemplateResponse(request, "admin/catalog/product/create_link.html", context)
