@@ -52,6 +52,16 @@ def test_unavailable_products_are_labeled_and_sorted_last(client, make_product, 
     assert html.count("No disponible") == 2
 
 
+def test_unavailable_products_hide_price_and_discount(client, make_product, make_link):
+    paused = make_product(name="Pausado", base_price="12345.00", status=Product.Status.PAUSED)
+    link = make_link(items=[(paused, "20")])
+    html = _html(client.get(link.public_path))
+    assert "price__final" not in html
+    assert "price__base" not in html
+    assert "12.345" not in html
+    assert "-20%" not in html
+
+
 def test_all_products_unavailable_still_renders(client, make_product, make_link):
     link = make_link(
         items=[
