@@ -119,7 +119,7 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
 
 
 @require_safe
-def rendition(request: HttpRequest, filename: str) -> HttpResponse:
+def rendition(request: HttpRequest, filename: str) -> FileResponse:
     """Serve WebP renditions only. Originals have no public route (FR-003a)."""
     if not RENDITION_NAME.fullmatch(filename):
         raise Http404

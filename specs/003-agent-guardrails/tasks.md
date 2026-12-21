@@ -14,10 +14,10 @@ Each worker owns only its listed files. Anything outside them goes back to the L
 
 ## Phase 1: Static analysis (Worker 1, US1)
 
-- [ ] T010 [P] [US1] Configure `[tool.ruff]` in `pyproject.toml` (target py314; rule sets E, F, I, B, UP, DJ, S, flake8-tidy-imports) with `banned-api` entries for `django.db.models.FloatField` and `django.forms.FloatField`, each with a message pointing to `DecimalField` / `catalog.pricing.final_price`
-- [ ] T011 [US1] Fix ruff findings in source and tests (keep changes mechanical; `# noqa` only with a reason)
-- [ ] T012 [P] [US1] Configure `[tool.mypy]` + `[tool.django-stubs]` and make `uv run mypy .` pass (targeted ignores allowed for third-party gaps only)
-- [ ] T013 [P] [US1] Configure `[tool.importlinter]` contracts: `catalog` must not import `links`; `config` is not imported by apps except via settings; make `uv run lint-imports` pass
+- [X] T010 [P] [US1] Configure `[tool.ruff]` in `pyproject.toml` (target py314; rule sets E, F, I, B, UP, DJ, S, flake8-tidy-imports) with `banned-api` entries for `django.db.models.FloatField` and `django.forms.FloatField`, each with a message pointing to `DecimalField` / `catalog.pricing.final_price`
+- [X] T011 [US1] Fix ruff findings in source and tests (keep changes mechanical; `# noqa` only with a reason)
+- [X] T012 [P] [US1] Configure `[tool.mypy]` + `[tool.django-stubs]` and make `uv run mypy .` pass (targeted ignores allowed for third-party gaps only)
+- [X] T013 [P] [US1] Configure `[tool.importlinter]` contracts: `catalog` must not import `links`; `config` is not imported by apps except via settings; make `uv run lint-imports` pass
 
 ## Phase 2: Architecture tests & design-away (Worker 2, US1)
 

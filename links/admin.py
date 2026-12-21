@@ -2,6 +2,8 @@
 Client links admin (contracts/admin.md § Client links).
 """
 
+from typing import cast
+
 from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
@@ -55,7 +57,7 @@ class LinkItemForm(forms.ModelForm):
         allowed = Q(status__in=[Product.Status.ACTIVE, Product.Status.PAUSED])
         if self.instance.pk and self.instance.product_id:
             allowed |= Q(pk=self.instance.product_id)
-        self.fields["product"].queryset = Product.objects.filter(allowed)
+        cast(forms.ModelChoiceField, self.fields["product"]).queryset = Product.objects.filter(allowed)
 
 
 class LinkItemFormSet(BaseInlineFormSet):
@@ -164,7 +166,7 @@ class ClientLinkAdmin(ModelAdmin):
 
     @admin.display(description="productos", ordering="_product_count")
     def product_count(self, obj: ClientLink) -> int:
-        return obj._product_count
+        return obj._product_count  # type: ignore[attr-defined]  # added by annotate() in get_queryset
 
     @admin.display(description="link")
     def copy_url(self, obj: ClientLink) -> str:

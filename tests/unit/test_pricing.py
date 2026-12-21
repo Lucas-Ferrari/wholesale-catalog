@@ -29,6 +29,6 @@ def test_final_price_has_exactly_two_decimals():
 
 def test_final_price_rejects_floats():
     with pytest.raises(TypeError):
-        final_price(100.0, Decimal("10"))
+        final_price(100.0, Decimal("10"))  # type: ignore[arg-type]  # on purpose
     with pytest.raises(TypeError):
-        final_price(Decimal("100"), 10.0)
+        final_price(Decimal("100"), 10.0)  # type: ignore[arg-type]  # on purpose

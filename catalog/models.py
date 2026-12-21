@@ -84,7 +84,7 @@ class Product(models.Model):
         return current == new or new in cls.TRANSITIONS.get(current, set())
 
     @property
-    def cover(self) -> "ProductImage | None":
+    def cover(self) -> ProductImage | None:
         """First image by position (uses prefetched images when available)."""
         images = list(self.images.all())
         return images[0] if images else None
@@ -119,7 +119,7 @@ class ProductImage(models.Model):
     def rendition_1200_filename(self) -> str:
         return rendition_filename(self.rendition_1200)
 
-    def save(self, *args, **kwargs) -> None:
+    def save(self, *args, **kwargs) -> None:  # noqa: DJ012 - kept by the filename properties; order is style only
         # A new upload is an uncommitted file: generate renditions for it after it's stored.
         new_upload = bool(self.original) and not getattr(self.original, "_committed", True)
         previous = None

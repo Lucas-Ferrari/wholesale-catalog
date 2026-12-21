@@ -1,8 +1,10 @@
 """Failed-lookup limiter (FR-005, research.md §7, contracts/public-routes.md)."""
 
 from datetime import timedelta
+from typing import cast
 
 import pytest
+from django.http import HttpRequest
 from django.utils import timezone
 
 from links.ratelimit import FAILURE_LIMIT, client_ip
@@ -79,4 +81,4 @@ class _Request:
 )
 def test_client_ip(settings, hops, remote, forwarded, expected):
     settings.TRUSTED_PROXY_HOPS = hops
-    assert client_ip(_Request(remote, forwarded)) == expected
+    assert client_ip(cast(HttpRequest, _Request(remote, forwarded))) == expected

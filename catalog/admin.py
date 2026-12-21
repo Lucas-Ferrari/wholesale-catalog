@@ -81,7 +81,19 @@ class ProductImageInline(TabularInline):
 class ProductAdminForm(forms.ModelForm):
     class Meta:
         model = Product
-        fields = "__all__"
+        fields = [
+            "name",
+            "brand",
+            "base_price",
+            "currency",
+            "status",
+            "sku",
+            "size_curve",
+            "min_bundle_qty",
+            "colors",
+            "category",
+            "description",
+        ]
 
     def clean_status(self):
         new = self.cleaned_data["status"]
