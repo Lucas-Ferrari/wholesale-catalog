@@ -21,12 +21,12 @@ Each worker owns only its listed files. Anything outside them goes back to the L
 
 ## Phase 2: Architecture tests & design-away (Worker 2, US1)
 
-- [ ] T020 [P] [US1] `tests/architecture/test_money.py`: AST scan of `catalog/` and `links/` fails on `float(` calls, float literals in arithmetic with prices, or `FloatField`; only `catalog/pricing.py` may define price computation (`final_price`)
-- [ ] T021 [P] [US1] `tests/architecture/test_no_stored_prices.py`: no model field holding a derived price (only `Product.base_price` and `LinkItem.discount_pct` allowed)
-- [ ] T022 [US1] Make product deletion impossible: `Product.delete()` and the `Product` queryset/manager `delete()` raise with a message pointing to `status="deleted"`; remove the admin delete action and delete permission; add tests
-- [ ] T023 [US1] Put public-response headers (`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`) in one decorator used by every public view, replacing per-view code in `links/views.py`
-- [ ] T024 [P] [US1] `tests/architecture/test_public_routes.py`: walk every public URL pattern; assert `require_safe` + the header decorator; POST/PUT/PATCH/DELETE return 405
-- [ ] T025 [P] [US1] `tests/architecture/test_admin_registry.py`: `User` and `Group` are not registered
+- [X] T020 [P] [US1] `tests/architecture/test_money.py`: AST scan of `catalog/` and `links/` fails on `float(` calls, float literals in arithmetic with prices, or `FloatField`; only `catalog/pricing.py` may define price computation (`final_price`)
+- [X] T021 [P] [US1] `tests/architecture/test_no_stored_prices.py`: no model field holding a derived price (only `Product.base_price` and `LinkItem.discount_pct` allowed)
+- [X] T022 [US1] Make product deletion impossible: `Product.delete()` and the `Product` queryset/manager `delete()` raise with a message pointing to `status="deleted"`; remove the admin delete action and delete permission; add tests
+- [X] T023 [US1] Put public-response headers (`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`) in one decorator used by every public view, replacing per-view code in `links/views.py`
+- [X] T024 [P] [US1] `tests/architecture/test_public_routes.py`: walk every public URL pattern; assert `require_safe` + the header decorator; POST/PUT/PATCH/DELETE return 405
+- [X] T025 [P] [US1] `tests/architecture/test_admin_registry.py`: `User` and `Group` are not registered
 
 ## Phase 3: Verification (Worker 3, US2)
 
