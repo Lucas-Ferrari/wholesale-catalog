@@ -30,11 +30,11 @@ Each worker owns only its listed files. Anything outside them goes back to the L
 
 ## Phase 3: Verification (Worker 3, US2)
 
-- [ ] T030 [P] [US2] `tests/property/test_pricing_props.py` (hypothesis): `Decimal`, 2 dp, 0 ≤ result ≤ base, 0 % = base, half-up matches `Decimal.quantize(ROUND_HALF_UP)`
-- [ ] T031 [P] [US2] `tests/property/test_link_state_props.py` (hypothesis): every combination of expiry / active flag / product status maps to exactly one access state, matching the spec
-- [ ] T032 [P] [US2] `docs/feature-map.md`: every user-facing feature (public link page states, admin screens), with URL and the test that covers it
-- [ ] T033 [US2] `.claude/skills/verify-ui/SKILL.md` (+ a small management command or script if needed): seed data, run server, check the public page in Orca's built-in browser at mobile width with JS disabled, verify price format and headers, save screenshots, report evidence
-- [ ] T034 [P] [US2] `.github/pull_request_template.md` asking for test output, screenshots, and which guardrails the change touches
+- [X] T030 [P] [US2] `tests/property/test_pricing_props.py` (hypothesis): `Decimal`, 2 dp, 0 ≤ result ≤ base, 0 % = base, half-up matches `Decimal.quantize(ROUND_HALF_UP)`
+- [X] T031 [P] [US2] `tests/property/test_link_state_props.py` (hypothesis): every combination of expiry / active flag / product status maps to exactly one access state, matching the spec
+- [X] T032 [P] [US2] `docs/feature-map.md`: every user-facing feature (public link page states, admin screens), with URL and the test that covers it
+- [X] T033 [US2] `.claude/skills/verify-ui/SKILL.md` (+ a small management command or script if needed): seed data, run server, check the public page in Orca's built-in browser at mobile width with JS disabled, verify price format and headers, save screenshots, report evidence
+- [X] T034 [P] [US2] `.github/pull_request_template.md` asking for test output, screenshots, and which guardrails the change touches
 
 ## Phase 4: Loop & factory (Worker 4, US3)
 
