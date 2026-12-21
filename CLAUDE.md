@@ -8,6 +8,7 @@ Feature docs: `specs/001-wholesale-catalog-mvp/` (spec, plan, research, data mod
 ```bash
 uv sync                                   # install (Python 3.14, versions from uv.lock)
 uv run pytest                             # all tests (required before merging, constitution V)
+uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run lint-imports   # same as CI
 uv run --env-file .env python manage.py runserver
 uv run --env-file .env python manage.py makemigrations
 ```
@@ -21,16 +22,28 @@ config/        settings (env vars only), urls, wsgi
 catalog/       Product, ProductImage, pricing.py (ONLY price function), images.py, admin
 links/         ClientLink, LinkItem, codes.py, ratelimit.py, public views + templates, admin
 static/public/ client page CSS (hand-written)
-tests/         unit/ and integration/ (pytest + pytest-django), fixtures in conftest.py
+tests/         unit/, integration/, architecture/ (rule checks), property/ (hypothesis); fixtures in conftest.py
+docs/          feature-map.md (feature names + covering tests), agent-factory.md (Orca workers, automations)
 ```
 
-## Rules that are easy to break
+## Rules
 
-- Money is `Decimal`, never `float`. Prices on links are computed with `catalog.pricing.final_price`
-  on every request and never stored.
-- Products are never physically deleted (`status` = active / paused / deleted).
-- Public routes are GET/HEAD only and send `no-store`, `noindex`, `no-referrer`.
-- Only unknown link codes are rate-limited. Existing links are never blocked.
-- Admin accounts: `createsuperuser` / `changepassword` only. User/Group admin screens stay unregistered.
+Most rules are enforced by checks, not prose. Their failure messages say what to do. Fix the cause and
+don't silence the check. Hooks in `.claude/settings.json` run ruff after each edit and the fast
+checks when you stop.
+
+| Rule | Enforced by |
+|---|---|
+| Money is `Decimal`, prices only via `catalog.pricing.final_price`, never stored | ruff `banned-api`, `tests/architecture/test_money.py`, `test_no_stored_prices.py`, `tests/property/` |
+| Products are never physically deleted | `Product.delete()` raises; `tests/unit/test_product_deletion.py` |
+| Public views: GET/HEAD only, `no-store` / `noindex` / `no-referrer` | `@links.http.public_response`; `tests/architecture/test_public_routes.py` |
+| User/Group admin screens stay unregistered | `tests/architecture/test_admin_registry.py` |
+| `catalog` never imports `links` | import-linter (`pyproject.toml`) |
+
+Still prose (no check yet, so turn a repeated mistake into one with `/guardrail`, not a new line here):
+
+- Only unknown link codes are rate-limited. Existing links are never blocked (`tests/integration/test_ratelimit.py`).
+- Admin accounts: `createsuperuser` / `changepassword` only.
 - New dependencies need a justification in the plan.
 - Conventional Commits.
+- After changing views, templates, CSS or pricing, run `/verify-ui` and attach its report to the PR.

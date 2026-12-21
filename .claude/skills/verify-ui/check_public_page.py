@@ -1,0 +1,118 @@
+"""
+Deterministic checks of the public link page against a RUNNING server (stdlib only).
+
+    python3 .claude/skills/verify-ui/check_public_page.py URL [--gone URL]
+
+URL is the demo link printed by `manage.py seed_demo`. --gone is a deactivated link (optional).
+Prints one PASS/FAIL line per check and exits 1 if anything failed.
+"""
+
+import argparse
+import re
+import sys
+import urllib.error
+import urllib.request
+from urllib.parse import urljoin, urlsplit
+
+PRICE = re.compile(r"\$ \d{1,3}(\.\d{3})*,\d{2}")
+# Demo product "Runner Pro" (seed_demo): 48237.50 with 15% off = 41001.875, rounded half up.
+KNOWN_PRICES = ("$ 48.237,50", "$ 41.001,88")
+PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex",
+    "Referrer-Policy": "no-referrer",
+}
+
+failures: list[str] = []
+
+
+def check(ok: bool, name: str, fix: str) -> None:
+    print(f"PASS  {name}" if ok else f"FAIL  {name}\n      fix: {fix}")
+    if not ok:
+        failures.append(name)
+
+
+def fetch(url: str, method: str = "GET"):
+    if not url.startswith(("http://", "https://")):
+        raise SystemExit(f"Refusing non-HTTP URL: {url}")
+    request = urllib.request.Request(url, method=method)  # noqa: S310  (scheme checked above)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as r:  # noqa: S310  (scheme checked above)
+            return r.status, r.headers, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read().decode("utf-8", "replace")
+
+
+def check_headers(label: str, headers) -> None:
+    for header, expected in PRIVATE_HEADERS.items():
+        actual = headers.get(header, "")
+        check(
+            expected in actual,
+            f"{label}: {header} contains {expected} (got {actual!r})",
+            "Set the header in links/views.py for every link page state; don't edit this check.",
+        )
+
+
+def check_no_javascript(label: str, html: str) -> None:
+    check(
+        not re.search(r"<script\b|\son[a-z]+\s*=|javascript:", html, re.I),
+        f"{label}: page has no JavaScript",
+        "Render it server-side in the template (constitution III); remove the script.",
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url")
+    parser.add_argument("--gone", help="a deactivated or expired link URL")
+    args = parser.parse_args()
+    parts = urlsplit(args.url)
+    base = f"{parts.scheme}://{parts.netloc}"
+
+    status, headers, html = fetch(args.url)
+    check(status == 200, f"active link: status 200 (got {status})", "Run seed_demo --reset, check the server log.")
+    check_headers("active link", headers)
+    check_no_javascript("active link", html)
+    check('name="viewport"' in html, "active link: has a viewport meta", "Restore it in base_public.html.")
+    check('name="robots" content="noindex' in html, "active link: noindex meta", "Restore it in base_public.html.")
+    check("/admin" not in html, "active link: no admin URL", "Remove the admin link (constitution III).")
+
+    prices = [p.strip() for p in re.findall(r'class="price__(?:final|base)">([^<]*)<', html)]
+    bad = [p for p in prices if not PRICE.fullmatch(p)]
+    check(
+        bool(prices) and not bad,
+        f"active link: {len(prices)} prices in server HTML, all es-AR (bad: {bad[:3]})",
+        "Format prices with the `ars` filter (catalog/templatetags/money.py).",
+    )
+    for expected in KNOWN_PRICES:
+        check(
+            expected in prices,
+            f"active link: shows {expected}",
+            "If demo data was edited, run seed_demo --reset; otherwise fix catalog/pricing.py.",
+        )
+
+    css = re.search(r'<link rel="stylesheet" href="([^"]+)"', html)
+    css_status = fetch(urljoin(base, css.group(1)))[0] if css else None
+    check(css_status == 200, f"stylesheet loads (got {css_status})", "Start the server with DEBUG=true (.env).")
+
+    status, headers, _ = fetch(args.url, method="HEAD")
+    check(status == 200, f"HEAD: status 200 (got {status})", "Public views use require_safe.")
+    status = fetch(args.url, method="POST")[0]
+    check(status in (403, 405), f"POST: refused (got {status})", "Public views are GET/HEAD only.")
+
+    status, headers, html = fetch(f"{base}/c/zzzzzzzz/")
+    check(status == 404, f"unknown code: status 404 (got {status}; 429 = wait 10 min)", "See links/views.py.")
+    check_headers("unknown code", headers)
+
+    if args.gone:
+        status, headers, html = fetch(args.gone)
+        check(status == 410, f"deactivated link: status 410 (got {status})", "See ClientLink.state.")
+        check_headers("deactivated link", headers)
+        check("price__" not in html, "deactivated link: shows no prices", "Never render products when not active.")
+
+    print(f"\n{len(failures)} failed" if failures else "\nall checks passed")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

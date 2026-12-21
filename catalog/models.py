@@ -8,15 +8,28 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 
 from .images import delete_files, generate_renditions, rendition_filename, validate_image
 
 MAX_IMAGES_PER_PRODUCT = 5
 
+PRODUCT_DELETION_MESSAGE = (
+    'Products are never physically deleted. Set status="deleted" instead '
+    "(product.status = Product.Status.DELETED; product.save()), "
+    'or queryset.update(status="deleted") for many.'
+)
+
+
+class ProductDeletionError(RuntimeError):
+    """Raised on any attempt to physically delete a Product."""
+
 
 class ProductQuerySet(models.QuerySet):
+    def delete(self):
+        raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
+
     def not_deleted(self):
         return self.exclude(status=Product.Status.DELETED)
 
@@ -49,9 +62,7 @@ class Product(models.Model):
         validators=[MinValueValidator(Decimal("0.01"), "El precio debe ser mayor a 0.")],
     )
     currency = models.CharField("moneda", max_length=3, choices=Currency.choices, default=Currency.ARS)
-    status = models.CharField(
-        "estado", max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True
-    )
+    status = models.CharField("estado", max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     sku = models.CharField("SKU / código", max_length=60, blank=True)
     size_curve = models.CharField("curva de talles", max_length=120, blank=True)
     min_bundle_qty = models.PositiveIntegerField("cantidad mínima", null=True, blank=True)
@@ -75,6 +86,9 @@ class Product(models.Model):
     def __str__(self) -> str:
         return f"{self.name} ({self.brand})"
 
+    def delete(self, *args, **kwargs):
+        raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
+
     @property
     def is_available(self) -> bool:
         return self.status == self.Status.ACTIVE
@@ -84,7 +98,7 @@ class Product(models.Model):
         return current == new or new in cls.TRANSITIONS.get(current, set())
 
     @property
-    def cover(self) -> "ProductImage | None":
+    def cover(self) -> ProductImage | None:
         """First image by position (uses prefetched images when available)."""
         images = list(self.images.all())
         return images[0] if images else None
@@ -119,14 +133,16 @@ class ProductImage(models.Model):
     def rendition_1200_filename(self) -> str:
         return rendition_filename(self.rendition_1200)
 
-    def save(self, *args, **kwargs) -> None:
+    def save(self, *args, **kwargs) -> None:  # noqa: DJ012 - kept by the filename properties; order is style only
         # A new upload is an uncommitted file: generate renditions for it after it's stored.
         new_upload = bool(self.original) and not getattr(self.original, "_committed", True)
         previous = None
         if new_upload and self.pk:
-            previous = ProductImage.objects.filter(pk=self.pk).values_list(
-                "original", "rendition_480", "rendition_1200"
-            ).first()
+            previous = (
+                ProductImage.objects.filter(pk=self.pk)
+                .values_list("original", "rendition_480", "rendition_1200")
+                .first()
+            )
         super().save(*args, **kwargs)
         if new_upload or (self.original and not self.rendition_480):
             paths = generate_renditions(self.original)
@@ -150,6 +166,12 @@ def _renditions_in_use() -> set[str]:
     for small, large in ProductImage.objects.values_list("rendition_480", "rendition_1200"):
         used.update({small, large})
     return used
+
+
+@receiver(pre_delete, sender=Product)
+def _forbid_product_deletion(sender, **kwargs) -> None:
+    """Backstop for paths that skip the overrides above (e.g. `Product._base_manager`)."""
+    raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
 
 
 @receiver(post_delete, sender=ProductImage)

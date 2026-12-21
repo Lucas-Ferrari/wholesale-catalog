@@ -1,0 +1,52 @@
+# Feature map
+
+The names to use for user-facing features, where they live, and which tests cover them.
+Behavior is defined in [`specs/001-wholesale-catalog-mvp/`](../specs/001-wholesale-catalog-mvp/spec.md).
+Add a row here when you add a feature. UI text is Spanish (Argentina).
+
+Test paths are relative to `tests/`.
+
+## Public (clients, no login, GET/HEAD only)
+
+| Feature | URL | Tests |
+|---|---|---|
+| Catalog page (active link, 200) | `/c/<client-name>-<code>/` | `integration/test_public_link.py`, `property/test_link_state_props.py` |
+| Discounted price (base struck through, final bigger, `-15%` badge) | same page | `integration/test_public_link.py`, `unit/test_pricing.py`, `property/test_pricing_props.py` |
+| es-AR price format (`$ 48.237,51`) and discount label | same page and admin | `unit/test_money_filter.py` |
+| Live prices (base price change shows on next request) | same page | `integration/test_public_link.py` |
+| "No disponible" products (paused/deleted), sorted last | same page | `integration/test_public_link.py`, `property/test_link_state_props.py` |
+| Optional product fields and images omitted when blank | same page | `integration/test_public_link.py` |
+| WhatsApp preview (Open Graph tags) | same page | `integration/test_public_link.py` |
+| Privacy headers (`no-store`, `noindex`, `no-referrer`) | all link page states | `integration/test_public_link.py` |
+| Canonical URL redirect (301: renamed, altered or missing name) | `/c/<code>/`, `/c/<old-name>-<code>/` | `integration/test_link_urls.py`, `property/test_link_state_props.py` |
+| Link unavailable: expired or deactivated (410, same page) | `/c/<client-name>-<code>/` | `integration/test_public_link.py`, `unit/test_link_state.py`, `property/test_link_state_props.py` |
+| Link not found (404) | unknown code, or any unknown path | `integration/test_public_link.py`, `property/test_link_state_props.py` |
+| Too many failed lookups (429, unknown codes only) | `/c/<unknown-code>/` | `integration/test_ratelimit.py` |
+| Product images (WebP renditions only) | `/media/r/<hash>-<480\\|1200>.webp` | `integration/test_media_view.py`, `unit/test_images.py` |
+| Health check | `/healthz` | `integration/test_media_view.py` |
+
+## Admin (two staff accounts)
+
+| Screen / feature | URL | Tests |
+|---|---|---|
+| Login and lockout after 10 failures | `/admin/login/` | `integration/test_admin_auth.py` |
+| No user or group screens | `/admin/auth/user/`, `/admin/auth/group/` (absent) | `integration/test_admin_auth.py` |
+| Admin index and logout | `/admin/`, `/admin/logout/` | index: `integration/test_admin_auth.py`; logout: none (Django built-in) |
+| Password change | `/admin/password_change/` | none (Django built-in) |
+| Product list: search, brand/category filters | `/admin/catalog/product/` | none |
+| Product list: status filter (deleted hidden by default) | `/admin/catalog/product/?estado=deleted` | `integration/test_product_admin.py` |
+| Product actions: pause, reactivate, soft delete, restore | `/admin/catalog/product/` | `integration/test_product_admin.py` |
+| Product add/edit, status transitions, no physical delete | `/admin/catalog/product/add/`, `/admin/catalog/product/<id>/change/` | `integration/test_product_admin.py`, `unit/test_models.py` |
+| Product images inline (max 5, 5 MB, JPEG/PNG/WebP/HEIC) | same forms | `integration/test_product_admin.py`, `unit/test_images.py`, `unit/test_models.py` |
+| Link list: state badges, state filter | `/admin/links/clientlink/` | `integration/test_link_admin.py`, `property/test_link_state_props.py` |
+| Link list: search, expiry filter, copy URL button | `/admin/links/clientlink/` | none (URL value: `integration/test_link_admin.py`) |
+| Link actions: deactivate, reactivate | `/admin/links/clientlink/` | `integration/test_link_admin.py` |
+| Link add/edit: products, discounts 0–60, expiry, code and URL | `/admin/links/clientlink/add/`, `/admin/links/clientlink/<id>/change/` | `integration/test_link_admin.py`, `unit/test_models.py`, `unit/test_codes.py` |
+| Link row price preview (current price → final) | same forms | none |
+
+## Command line
+
+| Feature | Command | Tests |
+|---|---|---|
+| Create admin accounts | `manage.py createsuperuser` / `changepassword` | none (Django built-in) |
+| Demo data for manual and UI checks | `manage.py seed_demo [--reset]` | none; exercised by the `verify-ui` skill |
