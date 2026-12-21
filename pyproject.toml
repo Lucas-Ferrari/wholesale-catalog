@@ -1,0 +1,35 @@
+[project]
+name = "wholesale-catalog"
+version = "0.1.0"
+description = "Wholesale product catalog with shareable per-client links"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+# Versions verified against PyPI on 2026-12-16 (specs/001-wholesale-catalog-mvp/research.md §1).
+dependencies = [
+    "django~=6.1.4",
+    "django-unfold~=0.112.0",
+    "pillow~=13.0",
+    "pillow-heif~=1.9",
+    "django-axes~=9.1",
+    "whitenoise~=6.12",
+    "gunicorn~=27.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest~=9.2",
+    "pytest-django~=4.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "--strict-markers"
+filterwarnings = [
+    # whitenoise warns when STATIC_ROOT doesn't exist; tests never run collectstatic.
+    "ignore:No directory at:UserWarning",
+]

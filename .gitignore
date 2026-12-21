@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+.pytest_cache/
+
+# Local data (SQLite database, uploaded media)
+data/
+*.sqlite3
+*.sqlite3-*
+
+# Django
+staticfiles/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+.vscode/
+.idea/
+
+# Claude Code local files
+.claude/launch.json
+.claude/settings.local.json
