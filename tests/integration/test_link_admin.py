@@ -37,7 +37,7 @@ def _form_data(items, **overrides):
 
 def _all_errors(response) -> str:
     """Every error message on the page: main form, inline forms and inline non-form errors."""
-    texts = []
+    texts: list[str] = []
     for formset in response.context["inline_admin_formsets"]:
         texts.extend(str(error) for error in formset.formset.non_form_errors())
         for form_errors in formset.formset.errors:

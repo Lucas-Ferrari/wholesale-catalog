@@ -46,7 +46,7 @@ def _window(ip: str, now: float) -> dict | None:
 
 def is_blocked(ip: str) -> bool:
     data = _window(ip, time.time())
-    return bool(data) and data["count"] >= FAILURE_LIMIT
+    return data is not None and data["count"] >= FAILURE_LIMIT
 
 
 def retry_after(ip: str) -> int:

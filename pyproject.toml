@@ -38,3 +38,56 @@ filterwarnings = [
     # whitenoise warns when STATIC_ROOT doesn't exist; tests never run collectstatic.
     "ignore:No directory at:UserWarning",
 ]
+
+# --- Static analysis (specs/003-agent-guardrails, US1) -------------------------------------
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+extend-exclude = [".specify", "*/migrations/*"]
+
+[tool.ruff.lint]
+# TID = flake8-tidy-imports (banned-api below).
+select = ["E", "F", "I", "B", "UP", "DJ", "S", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"django.db.models.FloatField".msg = "Never use float for money or percentages. Use models.DecimalField(max_digits=..., decimal_places=2); compute link prices with catalog.pricing.final_price."
+"django.db.models.fields.FloatField".msg = "Never use float for money or percentages. Use models.DecimalField(max_digits=..., decimal_places=2); compute link prices with catalog.pricing.final_price."
+"django.forms.FloatField".msg = "Never use float for money or percentages. Use forms.DecimalField(decimal_places=2); compute link prices with catalog.pricing.final_price."
+"django.forms.fields.FloatField".msg = "Never use float for money or percentages. Use forms.DecimalField(decimal_places=2); compute link prices with catalog.pricing.final_price."
+
+[tool.ruff.lint.per-file-ignores]
+# pytest uses plain asserts; test accounts use throwaway passwords.
+"tests/**" = ["S101", "S105", "S106", "S107"]
+
+[tool.mypy]
+python_version = "3.14"
+plugins = ["mypy_django_plugin.main"]
+files = ["."]
+exclude = ['^\.venv/', '^\.specify/', '/migrations/']
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+# Third-party gap: django-unfold ships no type information.
+[[tool.mypy.overrides]]
+module = ["unfold.*"]
+ignore_missing_imports = true
+
+[tool.importlinter]
+root_packages = ["catalog", "links", "config"]
+
+[[tool.importlinter.contracts]]
+name = "catalog must not import links (move shared code into catalog, or have links call catalog)"
+type = "forbidden"
+source_modules = ["catalog"]
+forbidden_modules = ["links"]
+
+[[tool.importlinter.contracts]]
+name = "apps must not import config (read values with 'from django.conf import settings')"
+type = "forbidden"
+source_modules = ["catalog", "links"]
+forbidden_modules = ["config"]
