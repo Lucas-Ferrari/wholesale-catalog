@@ -38,11 +38,11 @@ Each worker owns only its listed files. Anything outside them goes back to the L
 
 ## Phase 4: Loop & factory (Worker 4, US3)
 
-- [ ] T040 [P] [US3] `.github/workflows/ci.yml`: uv (locked) on Python 3.14; `ruff check`, `mypy .`, `lint-imports`, `pytest`; on PRs and pushes to `main`
-- [ ] T041 [P] [US3] `.claude/settings.json` hooks: PostToolUse (Edit/Write on `*.py`) → `uv run ruff check --fix <file>`; Stop → fast checks, reporting failures back to the agent. Hook scripts in `.claude/hooks/`
-- [ ] T042 [P] [US3] `.claude/skills/guardrail/SKILL.md`: given an agent mistake, add a ruff rule / architecture test / API change (never a CLAUDE.md line), clean existing occurrences, open a PR
-- [ ] T043 [P] [US3] `docs/agent-factory.md`: how to fan out Spec Kit `[P]` tasks to Orca workers, the correction loop, `orca automations create … --disabled` commands for "Nightly UI fuzz" and "Weekly garden", revert-rate metric command
-- [ ] T044 [P] [US3] `scripts/revert_rate.sh`: revert commits vs merged PRs over a window
+- [X] T040 [P] [US3] `.github/workflows/ci.yml`: uv (locked) on Python 3.14; `ruff check`, `mypy .`, `lint-imports`, `pytest`; on PRs and pushes to `main`
+- [X] T041 [P] [US3] `.claude/settings.json` hooks: PostToolUse (Edit/Write on `*.py`) → `uv run ruff check --fix <file>`; Stop → fast checks, reporting failures back to the agent. Hook scripts in `.claude/hooks/`
+- [X] T042 [P] [US3] `.claude/skills/guardrail/SKILL.md`: given an agent mistake, add a ruff rule / architecture test / API change (never a CLAUDE.md line), clean existing occurrences, open a PR
+- [X] T043 [P] [US3] `docs/agent-factory.md`: how to fan out Spec Kit `[P]` tasks to Orca workers, the correction loop, `orca automations create … --disabled` commands for "Nightly UI fuzz" and "Weekly garden", revert-rate metric command
+- [X] T044 [P] [US3] `scripts/revert_rate.sh`: revert commits vs merged PRs over a window
 
 ## Phase 5: Integration (Lead)
 
