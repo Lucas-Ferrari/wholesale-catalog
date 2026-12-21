@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --locked
+
+      # !cancelled() lets every check report, so one run shows all the failures.
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Types (mypy)
+        if: ${{ !cancelled() }}
+        run: uv run mypy .
+
+      - name: Import boundaries (import-linter)
+        if: ${{ !cancelled() }}
+        run: uv run lint-imports
+
+      - name: Tests (pytest)
+        if: ${{ !cancelled() }}
+        run: uv run pytest
