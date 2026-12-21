@@ -17,7 +17,8 @@ def test_only_price_inputs_are_stored():
         for app in ("catalog", "links")
         for model in apps.get_app_config(app).get_models()
         for field in model._meta.local_fields
-        if isinstance(field, models.DecimalField | models.FloatField) or PRICE_LIKE.search(field.name)
+        if isinstance(field, models.DecimalField | models.FloatField)  # noqa: TID251 - detector
+        or PRICE_LIKE.search(field.name)
     ]
     assert set(found) == ALLOWED, (
         f"Unexpected price-like model fields: {sorted(set(found) - ALLOWED)}; "
