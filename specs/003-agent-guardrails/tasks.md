@@ -46,5 +46,5 @@ Each worker owns only its listed files. Anything outside them goes back to the L
 
 ## Phase 5: Integration (Lead)
 
-- [ ] T050 Merge worker branches into `003-agent-guardrails`, resolve conflicts, run every check
-- [ ] T051 Trim `CLAUDE.md` "Rules that are easy to break" to pointers at the checks that now enforce them
+- [X] T050 Merge worker branches into `003-agent-guardrails`, resolve conflicts, run every check
+- [X] T051 Trim `CLAUDE.md` "Rules that are easy to break" to pointers at the checks that now enforce them
