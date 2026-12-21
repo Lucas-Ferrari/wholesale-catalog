@@ -33,8 +33,11 @@ def check(ok: bool, name: str, fix: str) -> None:
 
 
 def fetch(url: str, method: str = "GET"):
+    if not url.startswith(("http://", "https://")):
+        raise SystemExit(f"Refusing non-HTTP URL: {url}")
+    request = urllib.request.Request(url, method=method)  # noqa: S310  (scheme checked above)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, method=method), timeout=10) as r:
+        with urllib.request.urlopen(request, timeout=10) as r:  # noqa: S310  (scheme checked above)
             return r.status, r.headers, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read().decode("utf-8", "replace")
