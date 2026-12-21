@@ -36,7 +36,7 @@ def test_active_link_renders_discounted_and_plain_prices(client, make_product, m
     assert "-15%" in html
     # 0 %: only the base price, never struck through.
     assert '<strong class="price__final">$ 10.000,00</strong>' in html
-    assert "<s class=\"price__base\">$ 10.000,00</s>" not in html
+    assert '<s class="price__base">$ 10.000,00</s>' not in html
 
 
 def test_unavailable_products_are_labeled_and_sorted_last(client, make_product, make_link):

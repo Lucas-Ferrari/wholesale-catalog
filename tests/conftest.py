@@ -62,9 +62,7 @@ def make_link(db):
         data.update(overrides)
         link = ClientLink.objects.create(**data)
         for position, (product, discount) in enumerate(items):
-            LinkItem.objects.create(
-                link=link, product=product, discount_pct=Decimal(str(discount)), position=position
-            )
+            LinkItem.objects.create(link=link, product=product, discount_pct=Decimal(str(discount)), position=position)
         return link
 
     return _make

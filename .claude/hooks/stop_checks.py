@@ -48,8 +48,7 @@ def main() -> int:
     print(
         "Checks failed, so the task is not done. Fix the root cause: do not skip\n"
         "or delete tests, add `# noqa`, or relax the config. If you cannot fix it,\n"
-        "say so plainly.\n\n"
-        + "\n".join(failures),
+        "say so plainly.\n\n" + "\n".join(failures),
         file=sys.stderr,
     )
     return 2

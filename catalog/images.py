@@ -31,7 +31,7 @@ def validate_image(file) -> None:
         with Image.open(file) as image:
             image_format = image.format
             image.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+    except UnidentifiedImageError, OSError, SyntaxError, ValueError:
         raise ValidationError("El archivo no es una imagen válida.") from None
     finally:
         file.seek(position)

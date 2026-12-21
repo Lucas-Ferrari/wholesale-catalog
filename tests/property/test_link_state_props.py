@@ -30,9 +30,7 @@ FIX = (
 )
 
 # Any instant, in UTC, so the Argentina/UTC day boundary is exercised.
-instants = st.datetimes(
-    min_value=datetime(2000, 1, 1), max_value=datetime(2100, 1, 1), timezones=st.just(UTC)
-)
+instants = st.datetimes(min_value=datetime(2000, 1, 1), max_value=datetime(2100, 1, 1), timezones=st.just(UTC))
 # Expiry relative to the Argentine "today": concentrated around the boundary, plus far values.
 expiry_offsets = st.one_of(st.none(), st.integers(-2, 2), st.integers(-3000, 3000))
 statuses = st.lists(st.sampled_from(Product.Status.values), min_size=1, max_size=4)
@@ -65,9 +63,7 @@ class LinkAccessProperties(TestCase):
     """hypothesis.extra.django.TestCase rolls the database back after every example."""
 
     def _make(self, is_active, expires_on, product_statuses):
-        link = ClientLink.objects.create(
-            client_label="Zapatería Núñez", is_active=is_active, expires_on=expires_on
-        )
+        link = ClientLink.objects.create(client_label="Zapatería Núñez", is_active=is_active, expires_on=expires_on)
         for position, status in enumerate(product_statuses):
             product = Product.objects.create(
                 name=f"Modelo {position}",
@@ -105,13 +101,11 @@ class LinkAccessProperties(TestCase):
 
         cards = response.context["cards"]
         # Available first, then unavailable, each group in the admin's order (FR-012).
-        wanted_order = sorted(
-            range(len(product_statuses)), key=lambda i: (product_statuses[i] != "active", i)
-        )
+        wanted_order = sorted(range(len(product_statuses)), key=lambda i: (product_statuses[i] != "active", i))
         assert [card.position for card in cards] == wanted_order, f"wrong card order. {FIX}"
-        assert [card.is_available for card in cards] == [
-            product_statuses[i] == "active" for i in wanted_order
-        ], f"wrong availability. {FIX}"
+        assert [card.is_available for card in cards] == [product_statuses[i] == "active" for i in wanted_order], (
+            f"wrong availability. {FIX}"
+        )
         unavailable = sum(status != "active" for status in product_statuses)
         shown = response.content.decode().count("No disponible")
         assert shown == unavailable, f"{shown} 'No disponible' labels, wanted {unavailable}. {FIX}"

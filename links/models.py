@@ -71,9 +71,7 @@ class ClientLink(models.Model):
 
 class LinkItem(models.Model):
     link = models.ForeignKey(ClientLink, on_delete=models.CASCADE, related_name="items")
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name="link_items", verbose_name="producto"
-    )
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="link_items", verbose_name="producto")
     discount_pct = models.DecimalField(
         "descuento %",
         max_digits=5,

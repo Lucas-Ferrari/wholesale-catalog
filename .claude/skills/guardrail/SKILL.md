@@ -39,9 +39,7 @@ The failure message is read by an agent with no other context. It must say what 
 to do instead (name the exact function, field or decorator), and end with "Fix the root cause."
 
 ```python
-assert not offenders, (
-    f"float() on money in {offenders}. Use Decimal (see catalog/pricing.py). Fix the root cause."
-)
+assert not offenders, f"float() on money in {offenders}. Use Decimal (see catalog/pricing.py). Fix the root cause."
 ```
 
 ## 4. Prove it fails

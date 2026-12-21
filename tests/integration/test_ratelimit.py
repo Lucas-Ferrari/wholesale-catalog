@@ -55,9 +55,7 @@ def test_forwarded_for_is_used_with_one_trusted_hop(client, settings):
     settings.TRUSTED_PROXY_HOPS = 1
     proxy = "10.0.0.1"
     for _ in range(21):
-        last = client.get(
-            "/c/zzzzzzzz/", REMOTE_ADDR=proxy, HTTP_X_FORWARDED_FOR="spoofed, 203.0.113.77"
-        )
+        last = client.get("/c/zzzzzzzz/", REMOTE_ADDR=proxy, HTTP_X_FORWARDED_FOR="spoofed, 203.0.113.77")
     assert last.status_code == 429
     # A different real client behind the same proxy isn't blocked.
     other = client.get("/c/zzzzzzzz/", REMOTE_ADDR=proxy, HTTP_X_FORWARDED_FOR="203.0.113.88")

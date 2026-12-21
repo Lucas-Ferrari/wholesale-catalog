@@ -62,9 +62,7 @@ class Product(models.Model):
         validators=[MinValueValidator(Decimal("0.01"), "El precio debe ser mayor a 0.")],
     )
     currency = models.CharField("moneda", max_length=3, choices=Currency.choices, default=Currency.ARS)
-    status = models.CharField(
-        "estado", max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True
-    )
+    status = models.CharField("estado", max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     sku = models.CharField("SKU / código", max_length=60, blank=True)
     size_curve = models.CharField("curva de talles", max_length=120, blank=True)
     min_bundle_qty = models.PositiveIntegerField("cantidad mínima", null=True, blank=True)
@@ -140,9 +138,11 @@ class ProductImage(models.Model):
         new_upload = bool(self.original) and not getattr(self.original, "_committed", True)
         previous = None
         if new_upload and self.pk:
-            previous = ProductImage.objects.filter(pk=self.pk).values_list(
-                "original", "rendition_480", "rendition_1200"
-            ).first()
+            previous = (
+                ProductImage.objects.filter(pk=self.pk)
+                .values_list("original", "rendition_480", "rendition_1200")
+                .first()
+            )
         super().save(*args, **kwargs)
         if new_upload or (self.original and not self.rendition_480):
             paths = generate_renditions(self.original)
