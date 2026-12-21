@@ -8,15 +8,28 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 
 from .images import delete_files, generate_renditions, rendition_filename, validate_image
 
 MAX_IMAGES_PER_PRODUCT = 5
 
+PRODUCT_DELETION_MESSAGE = (
+    'Products are never physically deleted. Set status="deleted" instead '
+    "(product.status = Product.Status.DELETED; product.save()), "
+    'or queryset.update(status="deleted") for many.'
+)
+
+
+class ProductDeletionError(RuntimeError):
+    """Raised on any attempt to physically delete a Product."""
+
 
 class ProductQuerySet(models.QuerySet):
+    def delete(self):
+        raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
+
     def not_deleted(self):
         return self.exclude(status=Product.Status.DELETED)
 
@@ -74,6 +87,9 @@ class Product(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.brand})"
+
+    def delete(self, *args, **kwargs):
+        raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
 
     @property
     def is_available(self) -> bool:
@@ -150,6 +166,12 @@ def _renditions_in_use() -> set[str]:
     for small, large in ProductImage.objects.values_list("rendition_480", "rendition_1200"):
         used.update({small, large})
     return used
+
+
+@receiver(pre_delete, sender=Product)
+def _forbid_product_deletion(sender, **kwargs) -> None:
+    """Backstop for paths that skip the overrides above (e.g. `Product._base_manager`)."""
+    raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
 
 
 @receiver(post_delete, sender=ProductImage)
