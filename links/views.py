@@ -19,11 +19,11 @@ from django.http import (
 )
 from django.shortcuts import render
 from django.urls import reverse
-from django.views.decorators.http import require_safe
 
 from catalog.models import Product, ProductImage
 from catalog.pricing import final_price
 
+from .http import apply_public_headers, public_response
 from .models import ClientLink
 from .ratelimit import client_ip, is_blocked, record_failure, retry_after
 
@@ -49,17 +49,9 @@ class Card:
         return self.product.is_available
 
 
-def _private(response: HttpResponse) -> HttpResponse:
-    """Headers every link page carries, in every state (contracts/public-routes.md)."""
-    response["Cache-Control"] = "no-store"
-    response["X-Robots-Tag"] = "noindex, nofollow"
-    response["Referrer-Policy"] = "no-referrer"
-    return response
-
-
 def _page(request: HttpRequest, template: str, context: dict | None = None, status: int = 200) -> HttpResponse:
     context = {"site_name": settings.SITE_NAME, **(context or {})}
-    return _private(render(request, template, context, status=status))
+    return render(request, template, context, status=status)
 
 
 def _cards(link: ClientLink) -> list[Card]:
@@ -84,7 +76,7 @@ def _absolute(path: str) -> str:
     return f"{settings.SITE_URL}{path}"
 
 
-@require_safe
+@public_response
 def link_detail(request: HttpRequest, code: str, name: str | None = None) -> HttpResponse:
     link = ClientLink.objects.filter(code=code).first()
 
@@ -99,7 +91,7 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
         return _page(request, "links/link_not_found.html", status=404)
 
     if request.path != link.public_path:
-        return _private(HttpResponsePermanentRedirect(link.public_path))
+        return HttpResponsePermanentRedirect(link.public_path)
 
     if link.state != ClientLink.State.ACTIVE:
         return _page(request, "links/link_unavailable.html", status=410)
@@ -118,7 +110,8 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
     )
 
 
-@require_safe
+# Filenames carry a content hash, so a cached image can never be stale.
+@public_response(cache_control="public, max-age=31536000, immutable")
 def rendition(request: HttpRequest, filename: str) -> HttpResponse:
     """Serve WebP renditions only. Originals have no public route (FR-003a)."""
     if not RENDITION_NAME.fullmatch(filename):
@@ -126,12 +119,10 @@ def rendition(request: HttpRequest, filename: str) -> HttpResponse:
     path = Path(settings.MEDIA_ROOT) / "renditions" / filename
     if not path.is_file():
         raise Http404
-    response = FileResponse(path.open("rb"), content_type="image/webp")
-    response["Cache-Control"] = "public, max-age=31536000, immutable"
-    return response
+    return FileResponse(path.open("rb"), content_type="image/webp")
 
 
-@require_safe
+@public_response
 def healthz(request: HttpRequest) -> HttpResponse:
     try:
         with connection.cursor() as cursor:
@@ -142,5 +133,5 @@ def healthz(request: HttpRequest) -> HttpResponse:
 
 
 def not_found(request: HttpRequest, exception: Exception | None = None) -> HttpResponse:
-    """handler404: the same generic page, no admin links (FR-014)."""
-    return _page(request, "links/link_not_found.html", status=404)
+    """handler404: the same generic page, no admin links (FR-014). Answers any method with 404."""
+    return apply_public_headers(_page(request, "links/link_not_found.html", status=404))
