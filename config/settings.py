@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     "axes",
     "catalog",
     "links",
+    "importer",
 ]
 
 MIDDLEWARE = [

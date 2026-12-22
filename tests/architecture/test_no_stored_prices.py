@@ -14,7 +14,7 @@ PRICE_LIKE = re.compile(r"price|discount|amount|total|precio|importe|monto|descu
 def test_only_price_inputs_are_stored():
     found = [
         f"{model._meta.label}.{field.name}"
-        for app in ("catalog", "links")
+        for app in ("catalog", "links", "importer")
         for model in apps.get_app_config(app).get_models()
         for field in model._meta.local_fields
         if isinstance(field, models.DecimalField | models.FloatField)  # noqa: TID251 - detector

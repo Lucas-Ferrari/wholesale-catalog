@@ -1,0 +1,99 @@
+{% extends "admin/base_site.html" %}
+{% load money %}
+
+{% block content %}
+<style>
+.imp h2 { font-size: 1.1rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
+.imp table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.imp th, .imp td { border-bottom: 1px solid #9ca3af55; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+.imp .num { text-align: right; white-space: nowrap; }
+.imp .wrap { overflow-x: auto; }
+.imp td:first-child { white-space: nowrap; }
+.imp img { width: 56px; height: 56px; object-fit: contain; background: #fff; border-radius: 6px; }
+.imp .flag { color: #d97706; }
+.imp .counts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.imp .counts a { border: 1px solid #9ca3af88; border-radius: 6px; padding: .4rem .8rem; }
+.imp .box { border: 1px solid #9ca3af88; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+.imp button { border: 1px solid #9ca3af; border-radius: 6px; padding: .5rem 1.2rem; cursor: pointer; }
+.imp button.primary { border-color: #7c3aed; background: #7c3aed; color: #fff; }
+</style>
+<div class="imp">
+<p>Marca: <strong>{{ batch.brand }}</strong> · Estado: {{ batch.get_status_display }}</p>
+<ul>{% for file in batch.files %}
+  <li>{{ file.name }}: {% if file.kind == "price_list" %}lista de precios, {{ file.rows }} filas{% else %}fotocatálogo, {{ file.rows }} páginas de modelo{% endif %}, {{ file.photos }} fotos</li>
+{% endfor %}</ul>
+{% if batch.warnings %}<h2 class="flag">Sin leer</h2>
+<ul>{% for warning in batch.warnings %}<li class="flag">{{ warning }}</li>{% endfor %}</ul>{% endif %}
+
+{% if not plan %}
+  {% if batch.summary %}<p>{{ batch.summary.new }} productos nuevos, {{ batch.summary.updated }} actualizados,
+  {{ batch.summary.paused }} pausados, {{ batch.summary.photos }} fotos.</p>{% endif %}
+{% else %}
+<div class="counts">
+  <a href="#new">{{ plan.new|length }} nuevos</a>
+  <a href="#updates">{{ plan.updates|length }} a actualizar (cambios de precio: {{ plan.price_changes|length }})</a>
+  <a href="#unchanged">{{ plan.unchanged|length }} sin cambios</a>
+  <a href="#skipped">{{ plan.skipped|length }} no se importan</a>
+  <a href="#pause">{{ plan.to_pause|length }} a pausar</a>
+  <a href="#flags">{{ plan.flagged|length }} con observaciones</a>
+  <a href="#nophoto">{{ plan.without_photo|length }} sin foto</a>
+  <a href="#codes">{{ plan.assigned|length }} códigos de fotos asignados</a>
+  <a href="#codes">{{ plan.photos_without_price|length }} fotos sin precio</a>
+  <a href="#missing">{{ plan.missing|length }} no figuran</a>
+</div>
+
+{% if plan.assignments %}<h2 id="codes">Códigos del fotocatálogo escritos distinto ({{ plan.assignments|length }})</h2>
+<p>Las fotos van al producto elegido, que conserva el código de la lista. Revisá cada asignación.</p>
+<div class="wrap"><table>
+  <tr><th>Foto</th><th>Código en el fotocatálogo</th><th>Producto</th><th>Asignación</th></tr>
+  {% for a in plan.assignments %}<tr>
+    <td>{% if a.cover %}<img src="{% url 'admin:importer_photo' batch.pk a.cover %}" alt="" loading="lazy"> ×{{ a.photos|length }}{% else %}—{% endif %}</td>
+    <td>{{ a.code }}</td>
+    <td><select name="assign-{{ a.key }}" form="imp-confirm" aria-label="Producto para {{ a.code }}">
+      <option value="">— sin asignar —</option>
+      {% for key, code in plan.targets %}<option value="{{ key }}" {% if key == a.target %}selected{% endif %}>{{ code }}</option>{% endfor %}
+    </select></td>
+    <td>{% if a.manual %}elegida a mano{% elif a.target %}automática{% else %}<span class="flag">sin asignar: no se cargan estas fotos</span>{% endif %}{% if a.note %}<div class="flag">{{ a.note }}</div>{% endif %}</td>
+  </tr>{% endfor %}
+</table></div>
+<p><button type="submit" name="save_codes" form="imp-confirm">Guardar asignaciones</button></p>{% endif %}
+
+{% if plan.flagged %}<h2 id="flags" class="flag">Observaciones para revisar ({{ plan.flagged|length }})</h2>
+{% include "admin/importer/table.html" with items=plan.flagged %}{% endif %}
+
+{% if plan.to_pause %}<h2 id="pause">Agotados: se propone pausar</h2>
+<p>{% for item in plan.to_pause %}{{ item.code }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+
+<h2 id="new">Productos nuevos ({{ plan.new|length }})</h2>
+{% include "admin/importer/table.html" with items=plan.new %}
+
+<h2 id="updates">Cambios en productos existentes ({{ plan.updates|length }})</h2>
+{% include "admin/importer/table.html" with items=plan.updates %}
+
+<details id="unchanged"><summary><h2 style="display:inline">Sin cambios ({{ plan.unchanged|length }})</h2></summary>
+{% include "admin/importer/table.html" with items=plan.unchanged %}</details>
+
+{% if plan.skipped %}<h2 id="skipped">No se importan ({{ plan.skipped|length }})</h2>
+{% include "admin/importer/table.html" with items=plan.skipped %}{% endif %}
+
+<h2 id="nophoto">Códigos sin foto ({{ plan.without_photo|length }})</h2>
+<p>{% for item in plan.without_photo %}{{ item.code }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguno.{% endfor %}</p>
+
+<h2 id="noprice">Fotos sin precio ({{ plan.photos_without_price|length }})</h2>
+<p>{% for code in plan.photos_without_price %}{{ code }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguna.{% endfor %}</p>
+
+<h2 id="missing">Productos de estas líneas que no figuran ({{ plan.missing|length }})</h2>
+<p>Solo se informan; no se modifican.</p>
+<p>{% for product in plan.missing %}{{ product.sku }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguno.{% endfor %}</p>
+
+<form method="post" class="box" id="imp-confirm">
+  {% csrf_token %}
+  <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
+  <p>El precio base de cada producto es el precio de lista (columna PRECIO).</p>
+  <label><input type="checkbox" name="pause" checked> Pausar los productos agotados</label>
+  <p><button type="submit" name="confirm" class="primary">Confirmar e importar</button>
+  <button type="submit" name="discard">Descartar</button></p>
+</form>
+{% endif %}
+</div>
+{% endblock %}

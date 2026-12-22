@@ -50,6 +50,7 @@ Test paths are relative to `tests/`.
 | Link row price preview (`precio de lista → con descuento`) | same forms | none |
 | Add all active products of brands / lines (`category`) with one discount, on save (snapshot) | same forms | `integration/test_link_bulk_add.py` |
 | Large links (400+ products): 50 rows per page | `/admin/links/clientlink/<id>/change/?items-page=N` | `integration/test_link_bulk_add.py` |
+| Supplier PDF import: upload, preview, confirm or discard ([spec](../specs/006-pdf-import/spec.md)) | `/admin/importer/importbatch/` | `integration/test_importer.py`, `unit/test_importer_parsers.py` |
 
 ## Command line
 

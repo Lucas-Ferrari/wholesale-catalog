@@ -1,0 +1,13 @@
+{% load money %}
+<tr>
+  <td>{% if item.cover %}<img src="{% url 'admin:importer_photo' batch.pk item.cover %}" alt="" loading="lazy"> ×{{ item.photos|length }}{% else %}—{% endif %}</td>
+  <td>{{ item.code }}{% if item.pause %} <span class="flag">(agotado)</span>{% endif %}{% for code in item.photo_codes %}<div>fotos de «{{ code }}»</div>{% endfor %}</td>
+  <td>{{ item.line }}</td>
+  <td>{{ item.colors }}{% if item.sold_out_colors and not item.pause %}<div class="flag">Agotado: {{ item.sold_out_colors }}</div>{% endif %}</td>
+  <td>{{ item.size_curve }}</td>
+  <td class="num">{% for value in item.list_prices %}<div>{{ value|ars }}</div>{% empty %}—{% endfor %}</td>
+  <td class="num">{% if item.discounts|length > 1 %}{% for color, value in item.color_discounts %}<div>{{ color }}: {{ value|floatformat:"-2" }} %</div>{% endfor %}{% else %}{% for value in item.discounts %}{{ value|floatformat:"-2" }} %{% empty %}—{% endfor %}{% endif %}</td>
+  <td class="num">{% if item.old_price is not None %}{{ item.old_price|ars }}{% else %}—{% endif %}</td>
+  <td class="num">{% if item.action == "skipped" or item.price is None %}—{% elif item.action == "new" or item.price_changed %}<strong>{{ item.price|ars }}</strong>{% else %}igual{% endif %}</td>
+  <td>{% for change in item.changes %}<div>{{ change }}</div>{% endfor %}{% for flag in item.flags %}<div class="flag">{{ flag }}</div>{% endfor %}</td>
+</tr>

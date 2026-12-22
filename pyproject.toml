@@ -13,6 +13,8 @@ dependencies = [
     "django-axes~=9.1",
     "whitenoise~=6.12",
     "gunicorn~=27.0",
+    "pdfplumber~=0.11.11",
+    "pypdfium2~=5.16",
 ]
 
 [dependency-groups]
@@ -23,6 +25,7 @@ dev = [
     "mypy>=2.5.0",
     "pytest~=9.2",
     "pytest-django~=4.14",
+    "reportlab~=5.1",
     "ruff>=0.17.8",
 ]
 
@@ -77,17 +80,27 @@ django_settings_module = "config.settings"
 module = ["unfold.*"]
 ignore_missing_imports = true
 
+# Third-party gap: reportlab (test fixtures) ships no type information.
+[[tool.mypy.overrides]]
+module = ["reportlab.*"]
+ignore_missing_imports = true
+
+# Third-party gap: pypdfium2 ships no type information.
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
+
 [tool.importlinter]
-root_packages = ["catalog", "links", "config"]
+root_packages = ["catalog", "links", "importer", "config"]
 
 [[tool.importlinter.contracts]]
 name = "catalog must not import links (move shared code into catalog, or have links call catalog)"
 type = "forbidden"
 source_modules = ["catalog"]
-forbidden_modules = ["links"]
+forbidden_modules = ["links", "importer"]
 
 [[tool.importlinter.contracts]]
 name = "apps must not import config (read values with 'from django.conf import settings')"
 type = "forbidden"
-source_modules = ["catalog", "links"]
+source_modules = ["catalog", "links", "importer"]
 forbidden_modules = ["config"]

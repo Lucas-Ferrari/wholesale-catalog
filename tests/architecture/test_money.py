@@ -1,5 +1,5 @@
 """
-Money is exact and priced in one place (constitution II). Static AST checks over catalog/ and links/.
+Money is exact and priced in one place (constitution II). Static AST checks over catalog/, links/ and importer/.
 """
 
 import ast
@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCANNED = ("catalog", "links")
+SCANNED = ("catalog", "links", "importer")
 PRICING = "catalog/pricing.py"
 PRICE_NAME = re.compile(r"price|discount|precio|descuento", re.IGNORECASE)
 
