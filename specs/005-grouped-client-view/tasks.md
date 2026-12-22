@@ -8,4 +8,4 @@
 - [x] T005 Compression and constant query count for 400+ products
 - [x] T006 `seed_demo`: several brands/lines and a single-group link, with a test
 - [x] T007 `verify-ui` skill and script; public rows of `docs/feature-map.md`
-- [ ] T008 Checks, `/verify-ui` report and mobile screenshots in `evidence/`
+- [x] T008 Checks, `/verify-ui` report and mobile screenshots in `evidence/`
