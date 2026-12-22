@@ -43,6 +43,7 @@ Test paths are relative to `tests/`.
 | Link actions: deactivate, reactivate | `/admin/links/clientlink/` | `integration/test_link_admin.py` |
 | Link add/edit: products, discounts 0–60, expiry, code and URL | `/admin/links/clientlink/add/`, `/admin/links/clientlink/<id>/change/` | `integration/test_link_admin.py`, `unit/test_models.py`, `unit/test_codes.py` |
 | Link row price preview (current price → final) | same forms | none |
+| Supplier PDF import: upload, preview, confirm or discard ([spec](../specs/006-pdf-import/spec.md)) | `/admin/importer/importbatch/` | `integration/test_importer.py`, `unit/test_importer_parsers.py` |
 
 ## Command line
 

@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<style>.imp-form p { margin-bottom: 1rem; } .imp-form label { display: block; font-weight: 600; }
+.imp-form input[type=text] { border: 1px solid #9ca3af; border-radius: 6px; padding: .4rem .6rem; background: transparent; }
+.imp-btn { border: 1px solid #7c3aed; background: #7c3aed; color: #fff; border-radius: 6px; padding: .5rem 1.2rem; cursor: pointer; }</style>
+<p>Nada cambia en el catálogo hasta que revises la vista previa y confirmes.</p>
+<form method="post" enctype="multipart/form-data" class="imp-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <p>{{ form.brand.label_tag }} {{ form.brand }} {{ form.brand.errors }}</p>
+  {# Unfold's script writes the chosen file name into the first text input found three levels above a #}
+  {# file input. These wrappers and the hidden input keep it away from "brand". #}
+  <div><div><div>
+    <input type="text" hidden>
+    <p>{{ form.pdfs.label_tag }} {{ form.pdfs }} {{ form.pdfs.help_text }} {{ form.pdfs.errors }}</p>
+  </div></div></div>
+  <button type="submit" class="imp-btn">Leer archivos y ver vista previa</button>
+</form>
+{% endblock %}
