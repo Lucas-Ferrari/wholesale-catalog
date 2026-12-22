@@ -10,6 +10,7 @@ from functools import wraps
 
 from django.http import HttpRequest
 from django.http.response import HttpResponseBase
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 
 NO_STORE = "no-store"
@@ -32,6 +33,8 @@ def public_response(view: Callable | None = None, *, cache_control: str = NO_STO
     is an exception that test_public_routes.py must allowlist (only hashed image renditions).
     """
 
+    # csrf_exempt: public views never change state, and without it CsrfViewMiddleware answers a real
+    # browser's POST with 403 before require_safe can give the contract's 405. The admin keeps CSRF.
     def decorate(func: Callable) -> Callable:
         safe_view = require_safe(func)
 
@@ -41,6 +44,6 @@ def public_response(view: Callable | None = None, *, cache_control: str = NO_STO
             return apply_public_headers(response, cache_control if response.status_code == 200 else NO_STORE)
 
         wrapper.public_cache_control = cache_control  # type: ignore[attr-defined]  # marker read by the route test
-        return wrapper
+        return csrf_exempt(wrapper)
 
     return decorate if view is None else decorate(view)

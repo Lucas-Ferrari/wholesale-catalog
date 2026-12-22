@@ -18,7 +18,7 @@
 .imp button.primary { border-color: #7c3aed; background: #7c3aed; color: #fff; }
 </style>
 <div class="imp">
-<p>Marca: <strong>{{ batch.brand }}</strong> · Estado: {{ batch.get_status_display }}</p>
+<p>Fábrica: <strong>{% if plan.factory %}{{ plan.factory.name }}{% else %}{{ batch.factory_name }}{% endif %}</strong>{% if plan and not plan.factory %} <span class="flag">(no existe todavía: se crea al confirmar)</span>{% endif %} · Estado: {{ batch.get_status_display }}</p>
 <ul>{% for file in batch.files %}
   <li>{{ file.name }}: {% if file.kind == "price_list" %}lista de precios, {{ file.rows }} filas{% else %}fotocatálogo, {{ file.rows }} páginas de modelo{% endif %}, {{ file.photos }} fotos</li>
 {% endfor %}</ul>

@@ -4,16 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
   <title>{% block title %}{{ site_name }}{% endblock %}</title>
   <meta property="og:site_name" content="{{ site_name }}">
   {% block og %}<meta property="og:title" content="{{ site_name }}">{% endblock %}
+  {# Saved theme choice, applied before the stylesheet so the first paint already uses it (research.md §12). #}
+  <script>try{var t=localStorage.getItem("catalog-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="stylesheet" href="{% static 'public/catalog.css' %}">
+  <script src="{% static 'public/theme.js' %}" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="site-header__inner">
       <span class="site-header__name">{{ site_name }}</span>
-      {% block header_nav %}{% endblock %}
+      <div class="site-header__actions">
+        {% block header_nav %}{% endblock %}
+        <button type="button" class="theme-toggle" data-theme-toggle hidden aria-pressed="false">
+          <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>
+          </svg>
+          <span class="visually-hidden">Modo oscuro</span>
+        </button>
+      </div>
     </div>
   </header>
   <main class="page">

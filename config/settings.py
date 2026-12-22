@@ -146,6 +146,7 @@ AXES_FAILURE_LIMIT = 10
 AXES_COOLOFF_TIME = timedelta(minutes=15)
 AXES_LOCKOUT_PARAMETERS = ["ip_address"]
 AXES_RESET_ON_SUCCESS = True
+AXES_ENABLE_ADMIN = False  # lockouts still apply; the Axes screens stay out of the admin menu
 # Same IP logic as the public failed-lookup limiter (honors TRUSTED_PROXY_HOPS).
 AXES_CLIENT_IP_CALLABLE = "links.ratelimit.client_ip"
 
@@ -168,6 +169,8 @@ UNFOLD = {
 LANGUAGE_CODE = "es-ar"
 TIME_ZONE = "America/Argentina/Buenos_Aires"
 USE_I18N = True
+# Overrides for strings third-party apps ship only in English (django-unfold has no es-AR catalog).
+LOCALE_PATHS = [BASE_DIR / "locale"]
 USE_TZ = True
 
 

@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import connection
-from django.db.models import Prefetch
+from django.db.models import F, Prefetch
 from django.http import (
     FileResponse,
     Http404,
@@ -38,10 +38,22 @@ class Card:
     """What the client page needs for one product (prices computed here, never stored)."""
 
     product: Product
+    # Only the factory's name is read: nothing else about a factory may reach a public page.
+    factory_name: str
     cover: ProductImage | None
     discount_pct: Decimal
     final_price: Decimal
     position: int
+    images: tuple[ProductImage, ...] = ()
+
+    @property
+    def color_options(self) -> list[tuple[str, int | None]]:
+        """Each product color with the 1-based number of its photo in the gallery (None: no photo)."""
+        photo_for: dict[str, int] = {}
+        for number, image in enumerate(self.images, start=1):
+            if image.color:
+                photo_for.setdefault(image.color.casefold(), number)
+        return [(name, photo_for.get(name.casefold())) for name in self.product.color_list]
 
     @property
     def has_discount(self) -> bool:
@@ -54,7 +66,7 @@ class Card:
 
 @dataclass(frozen=True)
 class Group:
-    """The products of one link that share marca and línea (`Product.category`)."""
+    """The products of one link that share marca (the factory's name) and línea (`Product.category`)."""
 
     brand: str
     line: str
@@ -84,16 +96,20 @@ def _page(request: HttpRequest, template: str, context: dict | None = None, stat
 
 
 def _cards(link: ClientLink) -> list[Card]:
-    items = link.items.select_related("product").prefetch_related(
-        Prefetch("product__images", queryset=ProductImage.objects.order_by("position", "id"))
+    items = (
+        link.items.select_related("product")
+        .annotate(factory_name=F("product__factory__name"))  # never load the Factory object here
+        .prefetch_related(Prefetch("product__images", queryset=ProductImage.objects.order_by("position", "id")))
     )
     cards = [
         Card(
             product=item.product,
+            factory_name=item.factory_name,
             cover=item.product.cover,
             discount_pct=item.discount_pct,
             final_price=final_price(item.product.base_price, item.discount_pct),
             position=item.position,
+            images=tuple(image for image in item.product.images.all() if image.rendition_1200),
         )
         for item in items
     ]
@@ -105,7 +121,7 @@ def _groups(cards: list[Card]) -> list[Group]:
     """Split into (marca, línea) groups, keeping the card order inside each (specs/005 FR-502, FR-503)."""
     by_key: dict[tuple[str, str], list[Card]] = {}
     for card in cards:
-        key = (card.product.brand.strip(), card.product.category.strip())
+        key = (card.factory_name, card.product.category.strip())
         by_key.setdefault(key, []).append(card)
     groups = [Group(brand, line, members) for (brand, line), members in by_key.items()]
     # Alphabetical ignoring case and accents; groups with nothing available go last.

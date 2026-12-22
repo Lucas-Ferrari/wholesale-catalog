@@ -1,0 +1,50 @@
+{% extends "admin/change_list.html" %}
+{% comment %}
+Product list with a "Lista / Grilla" toggle. The grid is the same table restyled with CSS (rows
+become cards), so selection checkboxes and actions keep working. The choice is remembered in
+localStorage; without JavaScript the list stays a table.
+{% endcomment %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        .product-view-toggle { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; }
+        .product-view-toggle button { padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+        .product-view-toggle button[aria-pressed="true"] { font-weight: 600; outline: 1px solid currentColor; }
+
+        html.product-grid #result_list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 12px; }
+        html.product-grid #result_list thead { display: none; }
+        html.product-grid #result_list tbody { display: block; border-radius: 8px; overflow: hidden; outline: 1px solid rgb(127 127 127 / .25); background: transparent; }
+        html.product-grid #result_list tr.data-row { display: flex; flex-direction: column; position: relative; }
+        html.product-grid #result_list tr.data-row > * { display: block; width: auto !important; height: auto !important; border: 0 !important; padding: 2px 10px !important; }
+        html.product-grid #result_list tr.data-row > :first-child { position: absolute; top: 6px; left: 6px; z-index: 1; padding: 0 !important; }
+        html.product-grid #result_list tr.data-row > .field-cover_thumbnail { order: -1; padding: 0 !important; }
+        html.product-grid #result_list .field-cover_thumbnail img { width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 0 !important; }
+        html.product-grid #result_list tr.data-row > .field-name { font-weight: 600; padding-top: 8px !important; }
+        html.product-grid #result_list tr.data-row > .field-updated_at { display: none; }
+        html.product-grid #result_list tr.data-row > .field-status { padding-bottom: 10px !important; }
+    </style>
+    <script>
+        try { if (localStorage.getItem("productView") === "grid") document.documentElement.classList.add("product-grid"); } catch (e) {}
+    </script>
+{% endblock %}
+
+{% block object-tools-items %}
+    <div class="product-view-toggle" role="group" aria-label="Vista">
+        <button type="button" data-product-view="list">Lista</button>
+        <button type="button" data-product-view="grid">Grilla</button>
+    </div>
+    <script>
+        (function () {
+            const buttons = document.querySelectorAll("[data-product-view]");
+            const apply = (view) => {
+                document.documentElement.classList.toggle("product-grid", view === "grid");
+                buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.productView === view)));
+                try { localStorage.setItem("productView", view); } catch (e) {}
+            };
+            buttons.forEach((b) => b.addEventListener("click", () => apply(b.dataset.productView)));
+            apply(document.documentElement.classList.contains("product-grid") ? "grid" : "list");
+        })();
+    </script>
+    {{ block.super }}
+{% endblock %}

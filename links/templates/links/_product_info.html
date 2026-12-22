@@ -1,0 +1,10 @@
+{% if product.sku or product.size_curve or product.min_bundle_qty or product.colors or product.category %}
+  <dl class="specs">
+    {% if product.size_curve %}<div class="specs__row"><dt>Talles</dt><dd>{{ product.size_curve }}</dd></div>{% endif %}
+    {% if product.min_bundle_qty %}<div class="specs__row"><dt>Mínimo por pedido</dt><dd>{{ product.min_bundle_qty }}</dd></div>{% endif %}
+    {% if product.colors and not hide_colors %}<div class="specs__row"><dt>Colores</dt><dd>{{ product.colors }}</dd></div>{% endif %}
+    {% if product.category %}<div class="specs__row"><dt>Categoría</dt><dd>{{ product.category }}</dd></div>{% endif %}
+    {% if product.sku %}<div class="specs__row"><dt>SKU</dt><dd class="specs__code">{{ product.sku }}</dd></div>{% endif %}
+  </dl>
+{% endif %}
+{% if product.description %}<p class="card__description">{{ product.description|linebreaksbr }}</p>{% endif %}

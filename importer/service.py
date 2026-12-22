@@ -7,7 +7,7 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 
-from catalog.models import Product, ProductImage
+from catalog.models import Factory, Product, ProductImage
 
 from .models import ImportBatch
 from .parsers import parse_pdf
@@ -19,10 +19,10 @@ class StalePreview(Exception):
     """The batch or the catalog changed after the preview was shown."""
 
 
-def stage(uploads: list[tuple[str, bytes]], brand: str) -> ImportBatch:
+def stage(uploads: list[tuple[str, bytes]], factory_name: str) -> ImportBatch:
     """Parse every file before writing anything, so one bad file stages nothing."""
     results = [(name, parse_pdf(data, name)) for name, data in uploads]
-    batch = ImportBatch.objects.create(brand=brand)
+    batch = ImportBatch.objects.create(factory_name=factory_name)
     stored: dict[str, str] = {}
     rows, warnings, files = [], [], []
     for name, result in results:
@@ -40,7 +40,7 @@ def stage(uploads: list[tuple[str, bytes]], brand: str) -> ImportBatch:
 
 
 def plan_for(batch: ImportBatch) -> Plan:
-    return build_plan([StagedRow.from_json(row) for row in batch.rows], batch.brand, batch.assignments)
+    return build_plan([StagedRow.from_json(row) for row in batch.rows], batch.factory_name, batch.assignments)
 
 
 def assign_codes(batch: ImportBatch, chosen: dict[str, str]) -> bool:
@@ -94,12 +94,19 @@ def _add_photos(product: Product, item: Item) -> int:
     return added
 
 
-def _create(batch: ImportBatch, item: Item, pause: bool) -> Product:
+def _create_factory(name: str) -> Factory:
+    factory = Factory(name=name)
+    factory.full_clean()
+    factory.save()
+    return factory
+
+
+def _create(batch: ImportBatch, factory: Factory, item: Item, pause: bool) -> Product:
     assert item.price is not None  # noqa: S101 - planning never marks a priceless item as new
     product = Product(
         name=item.code,
         sku=item.code,
-        brand=batch.brand,
+        factory=factory,
         category=item.line,
         base_price=item.price,
         currency=batch.currency,
@@ -117,6 +124,7 @@ def _update(item: Item, pause: bool) -> Product:
     product = Product.objects.get(pk=item.product_id)
     if item.price is not None:
         product.base_price = item.price
+    product.sku = product.sku or item.code
     product.colors = item.colors or product.colors
     product.size_curve = item.size_curve or product.size_curve
     product.category = product.category or item.line
@@ -133,9 +141,11 @@ def apply_batch(batch: ImportBatch, pause: bool, fingerprint: str) -> dict[str, 
     if plan.fingerprint() != fingerprint:
         raise StalePreview("El catálogo cambió desde la vista previa. Revisala y confirmá de nuevo.")
     summary = {"new": 0, "updated": 0, "price_changes": 0, "paused": 0, "photos": 0, "skipped": 0}
+    factory = plan.factory
     for item in plan.items:
         if item.action == NEW:
-            product = _create(batch, item, pause)
+            factory = factory or _create_factory(batch.factory_name)
+            product = _create(batch, factory, item, pause)
             summary["new"] += 1
         elif item.action == UPDATE:
             if item.changes == ["pausar"] and not pause:

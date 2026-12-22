@@ -54,7 +54,8 @@ python3 .claude/skills/verify-ui/check_public_page.py "$BASE<NEW path>" --single
 ```
 
 The script covers JavaScript-disabled reading: it fetches the page without running any script
-and requires the prices in the server HTML and no `<script>` or inline handlers.
+and requires the prices in the server HTML, no inline handlers and no script besides the two theme
+scripts. It also checks that the factory name is shown and its contact and notes are not.
 
 ## 5. Look at it in Orca's built-in browser (mobile width)
 
@@ -77,21 +78,32 @@ orca goto --page $PAGE --url "$BASE<OLD path>" --json
 orca screenshot --page $PAGE --json
 ```
 
-Expect `w` 390, `overflow` false, `scripts` 0. Images load lazily, so `images` is at least 1.
+Expect `w` 390, `overflow` false, `scripts` 2 (the theme scripts). Images load lazily, so `images` is at least 1.
 Run the same `eval` on the "Ver todo" page.
+
+Then dark mode: press the header toggle and repeat the card screen, "Ver todo", one group and
+the product detail:
+
+```bash
+orca goto --page $PAGE --url "$BASE<NEW path>" --json
+orca eval --page $PAGE --expression 'document.querySelector("[data-theme-toggle]").click(); document.documentElement.dataset.theme' --json   # "dark"
+orca screenshot --page $PAGE --json
+orca goto --page $PAGE --url "$BASE<NEW path>?ver=todo" --json
+orca eval --page $PAGE --expression 'document.querySelector("button.card__open").click()' --json
+orca screenshot --page $PAGE --json                                  # product detail
+```
 
 **Open each screenshot and look at it**: a tidy grid, one card per group on the card screen, one
 heading per group in "Ver todo", final price larger than the struck-through base price, discount badge, images drawn, nothing clipped. The 410 page
 shows no products or prices.
 
-Orca's browser can't turn JavaScript off. Report the no-JS result from step 4
-(`scripts` 0 confirms it); don't claim the browser ran with JavaScript disabled.
+Orca's browser can't turn JavaScript off. Report the no-JS result from step 4; don't claim the browser ran with JavaScript disabled.
 
 ## 6. Save the screenshots
 
 Each screenshot command returns `result.path`, a temporary PNG that expires. Copy them to
 `data/verify-ui/` (gitignored) as `cards-mobile.png`, `all-full.png`, `group-mobile.png`,
-`single-mobile.png`, `gone-mobile.png`.
+`single-mobile.png`, `gone-mobile.png`, and the dark ones as `*-dark.png`.
 The full-page PNG can be at device scale (twice as wide as the viewport); that is expected.
 
 ## 7. Clean up
@@ -120,7 +132,8 @@ Use exactly this format (in your reply and in the PR description):
 | curl -I active link | PASS/FAIL | status and the three privacy headers |
 | curl -I deactivated link | PASS/FAIL | status |
 | Mobile 390px, no horizontal scroll | PASS/FAIL | eval output |
-| No JavaScript | PASS/FAIL | scripts count; prices in server HTML |
+| No JavaScript | PASS/FAIL | only theme scripts; prices in server HTML |
+| Factory name shown, contact and notes hidden | PASS/FAIL | script output |
 | es-AR prices | PASS/FAIL | e.g. `$ 48.237,50` → `$ 41.001,88` |
 | Visual review | PASS/FAIL | one sentence on what you saw |
 

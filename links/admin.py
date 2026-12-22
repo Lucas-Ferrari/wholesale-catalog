@@ -8,16 +8,29 @@ from typing import cast
 from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
+from django.contrib.admin import helpers
+from django.contrib.admin.widgets import AutocompleteSelect
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import transaction
 from django.db.models import Count, Max, Q
+from django.http import HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 from unfold.forms import PaginationInlineFormSet
-from unfold.widgets import UnfoldAdminCheckboxSelectMultipleWidget, UnfoldAdminDecimalFieldWidget
+from unfold.widgets import (
+    UnfoldAdminCheckboxSelectMultipleWidget,
+    UnfoldAdminDecimalFieldWidget,
+    UnfoldAdminSingleDateWidget,
+    UnfoldAdminTextInputWidget,
+)
 
-from catalog.models import Product
+from catalog.admin import ASSIGN_PREVIEW_LIMIT, ProductAdmin
+from catalog.models import Factory, Product
 from catalog.pricing import final_price
 from catalog.templatetags.money import ars
 
@@ -38,30 +51,40 @@ DISCOUNT_ERROR_MESSAGES = {
 }
 
 BULK_HELP = (
-    "Al guardar se agregan todos los productos activos de las marcas y líneas elegidas. Los que ya están en el "
-    "link no cambian. Es una foto del momento: los productos que sumes después a una marca o línea no se "
+    "Al guardar se agregan todos los productos activos de las fábricas y líneas elegidas. Los que ya están en "
+    "el link no cambian. Es una foto del momento: los productos que sumes después a una fábrica o línea no se "
     "agregan solos."
 )
 
 
-# --- Bulk add by brand or line (specs/004-bulk-add-by-brand) ----------------------------------
+# --- Bulk add by factory or line (specs/004-bulk-add-by-brand) --------------------------------
 
 
-def _active_choices(field: str) -> list[tuple[str, str]]:
-    """(value, "value (n)") for every brand or category that has active products."""
+def _category_choices() -> list[tuple[str, str]]:
+    """(line, "line (n)") for every category that has active products."""
     rows = (
         Product.objects.filter(status=Product.Status.ACTIVE)
-        .exclude(**{field: ""})
-        .values(field)
+        .exclude(category="")
+        .values("category")
         .annotate(total=Count("pk"))
-        .order_by(field)
+        .order_by("category")
     )
-    return [(row[field], f"{row[field]} ({row['total']})") for row in rows]
+    return [(row["category"], f"{row['category']} ({row['total']})") for row in rows]
+
+
+def _factory_choices() -> list[tuple[str, str]]:
+    """(id, "name (n)") for every factory that has active products."""
+    rows = (
+        Factory.objects.filter(products__status=Product.Status.ACTIVE)
+        .annotate(total=Count("products"))
+        .order_by("name_key")
+    )
+    return [(str(factory.pk), f"{factory.name} ({factory.total})") for factory in rows]
 
 
 class ClientLinkForm(forms.ModelForm):
-    add_brands = forms.MultipleChoiceField(
-        label="marcas", required=False, widget=UnfoldAdminCheckboxSelectMultipleWidget
+    add_factories = forms.MultipleChoiceField(
+        label="fábricas", required=False, widget=UnfoldAdminCheckboxSelectMultipleWidget
     )
     add_categories = forms.MultipleChoiceField(
         label="líneas (categoría)", required=False, widget=UnfoldAdminCheckboxSelectMultipleWidget
@@ -84,24 +107,47 @@ class ClientLinkForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        cast(forms.MultipleChoiceField, self.fields["add_brands"]).choices = _active_choices("brand")
-        cast(forms.MultipleChoiceField, self.fields["add_categories"]).choices = _active_choices("category")
+        cast(forms.MultipleChoiceField, self.fields["add_factories"]).choices = _factory_choices()
+        cast(forms.MultipleChoiceField, self.fields["add_categories"]).choices = _category_choices()
 
     def clean(self):
         data = super().clean() or {}
-        brands, categories = data.get("add_brands"), data.get("add_categories")
-        if brands or categories:
+        factories, categories = data.get("add_factories"), data.get("add_categories")
+        if factories or categories:
             # Kept on the instance so the inline formset can count them as products of the link.
             self.instance.bulk_product_ids = list(
-                Product.objects.filter(Q(brand__in=brands or []) | Q(category__in=categories or []))
+                Product.objects.filter(Q(factory_id__in=factories or []) | Q(category__in=categories or []))
                 .filter(status=Product.Status.ACTIVE)
-                .order_by("brand", "name", "pk")
+                .order_by("factory__name_key", "name", "pk")
                 .values_list("pk", flat=True)
             )
         return data
 
 
 # --- Inline: products and discounts ----------------------------------------------------------
+
+
+class PreloadedAutocompleteSelect(AutocompleteSelect):
+    """Autocomplete that renders the selected option from an already-loaded object.
+
+    Django's AutocompleteSelect runs one query per rendered widget to fetch the selected
+    option's label, so a link with N items cost N queries. LinkItemForm hands it the row's
+    product (loaded by LinkItemInline.get_queryset with its factory) so the label needs none.
+    """
+
+    preloaded = None
+
+    def optgroups(self, name, value, attr=None):
+        obj = self.preloaded
+        selected = [str(v) for v in value if str(v) not in self.choices.field.empty_values]
+        if obj is None or selected != [str(obj.pk)]:
+            return super().optgroups(name, value, attr)
+        options = []
+        if not self.is_required:
+            options.append(self.create_option(name, "", "", False, 0))
+        label = self.choices.field.label_from_instance(obj)
+        options.append(self.create_option(name, obj.pk, label, True, len(options)))
+        return [(None, options, 0)]
 
 
 class LinkItemForm(forms.ModelForm):
@@ -125,7 +171,11 @@ class LinkItemForm(forms.ModelForm):
         allowed = Q(status__in=[Product.Status.ACTIVE, Product.Status.PAUSED])
         if self.instance.pk and self.instance.product_id:
             allowed |= Q(pk=self.instance.product_id)
-        cast(forms.ModelChoiceField, self.fields["product"]).queryset = Product.objects.filter(allowed)
+        field = cast(forms.ModelChoiceField, self.fields["product"])
+        field.queryset = Product.objects.filter(allowed).select_related("factory")
+        widget = getattr(field.widget, "widget", field.widget)
+        if isinstance(widget, PreloadedAutocompleteSelect) and self.instance.product_id:
+            widget.preloaded = self.instance.product
 
 
 class LinkItemFormSet(PaginationInlineFormSet):
@@ -148,7 +198,7 @@ class LinkItemFormSet(PaginationInlineFormSet):
             raise ValidationError("Agregá al menos un producto.")
 
     def _has_products_outside_the_forms(self) -> bool:
-        """Rows on other pages, or products being added by brand or line in this same save."""
+        """Rows on other pages, or products being added by factory or line in this same save."""
         if getattr(self.instance, "bulk_product_ids", None):
             return True
         if not self.instance.pk:
@@ -168,7 +218,7 @@ class LinkItemInline(TabularInline):
     formset = LinkItemFormSet
     # A page at a time: a 400+ row form would exceed DATA_UPLOAD_MAX_NUMBER_FIELDS (specs/004).
     per_page = 50
-    template = "admin/links/linkitem_inline.html"
+    template = "admin/catalog/paginated_inline.html"
     fields = ["product", "discount_pct", "position", "price_preview"]
     readonly_fields = ["price_preview"]
     autocomplete_fields = ["product"]
@@ -177,21 +227,27 @@ class LinkItemInline(TabularInline):
     verbose_name = "producto"
     verbose_name_plural = "productos y descuentos (guardá antes de cambiar de página)"
 
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "product":
+            kwargs["widget"] = PreloadedAutocompleteSelect(db_field, self.admin_site, using=kwargs.get("using"))
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("product")
+        # Row labels use LinkItem.__str__ → "{product} en {link}" → product.factory (research.md §4).
+        return super().get_queryset(request).select_related("product__factory", "link")
 
     @admin.display(description="precio de lista → con descuento")
     def price_preview(self, obj: LinkItem) -> str:
         if not obj or not obj.pk:
             return "—"
         product = obj.product
-        final = final_price(product.base_price, obj.discount_pct)
+        discounted = final_price(product.base_price, obj.discount_pct)
         marker = ""
         if product.status == Product.Status.DELETED:
             marker = " (producto eliminado)"
         elif product.status == Product.Status.PAUSED:
             marker = " (pausado)"
-        return format_html("{} → <strong>{}</strong>{}", ars(product.base_price), ars(final), marker)
+        return format_html("{} → <strong>{}</strong>{}", ars(product.base_price), ars(discounted), marker)
 
 
 # --- Link list --------------------------------------------------------------------------------
@@ -229,8 +285,8 @@ class ClientLinkAdmin(ModelAdmin):
     fieldsets = [
         (None, {"fields": ["client_label", "expires_on", "is_active"]}),
         (
-            "Agregar por marca o línea",
-            {"fields": ["add_brands", "add_categories", "add_discount_pct"], "description": BULK_HELP},
+            "Agregar por fábrica o línea",
+            {"fields": ["add_factories", "add_categories", "add_discount_pct"], "description": BULK_HELP},
         ),
         ("Link público", {"fields": ["full_public_url", "code", "created_at", "updated_at"]}),
     ]
@@ -254,10 +310,10 @@ class ClientLinkAdmin(ModelAdmin):
             for position, pk in enumerate((pk for pk in product_ids if pk not in present), start)
         )
         if added:
-            self.message_user(request, f"{len(added)} producto(s) agregados por marca o línea.", messages.SUCCESS)
+            self.message_user(request, f"{len(added)} producto(s) agregados por fábrica o línea.", messages.SUCCESS)
         else:
             self.message_user(
-                request, "No se agregaron productos: los de esa marca o línea ya estaban en el link.", messages.INFO
+                request, "No se agregaron productos: los de esa fábrica o línea ya estaban en el link.", messages.INFO
             )
 
     @display(
@@ -285,12 +341,12 @@ class ClientLinkAdmin(ModelAdmin):
             return "Se genera al guardar."
         return _copyable(public_url(obj))
 
-    @admin.action(description="Desactivar")
+    @admin.action(description="Desactivar", permissions=["change"])
     def deactivate_links(self, request, queryset):
         updated = queryset.update(is_active=False, updated_at=timezone.now())
         self.message_user(request, f"{updated} link(s) desactivado(s).", messages.SUCCESS)
 
-    @admin.action(description="Reactivar")
+    @admin.action(description="Reactivar", permissions=["change"])
     def reactivate_links(self, request, queryset):
         updated = queryset.update(is_active=True, updated_at=timezone.now())
         self.message_user(request, f"{updated} link(s) reactivado(s).", messages.SUCCESS)
@@ -305,3 +361,77 @@ def _copyable(url: str) -> str:
         "</span>",
         url,
     )
+
+
+# --- Product list: client link from a selection (specs/002) -----------------------------------
+# Lives here, not in catalog: catalog must not import links.
+
+
+class CreateLinkForm(forms.Form):
+    client_label = forms.CharField(label="Cliente", max_length=120, widget=UnfoldAdminTextInputWidget)
+    discount_pct = forms.DecimalField(
+        label="Descuento % para todos",
+        initial=0,
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0), MaxValueValidator(60)],
+        widget=UnfoldAdminDecimalFieldWidget,
+        help_text="Entre 0 y 60. Después podés cambiarlo producto por producto.",
+    )
+    expires_on = forms.DateField(label="Vence el", required=False, widget=UnfoldAdminSingleDateWidget)
+
+
+admin.site.unregister(Product)
+
+
+@admin.register(Product)
+class LinkableProductAdmin(ProductAdmin):
+    """The catalog's product admin plus the action that needs client links."""
+
+    actions = [*ProductAdmin.actions, "create_link"]
+
+    # --- Client link from a selection -----------------------------------------------------------
+
+    def has_create_link_permission(self, request) -> bool:
+        return request.user.has_perm("links.add_clientlink")
+
+    @admin.action(description="Crear link para cliente", permissions=["create_link"])
+    def create_link(self, request, queryset):
+        """Create a client link with the selected products (deleted ones are left out)."""
+        products = list(queryset.not_deleted())
+        form = CreateLinkForm(request.POST if "post" in request.POST else None)
+        if form.is_bound and form.is_valid():
+            if not products:
+                self.message_user(request, "No había productos disponibles para el link.", messages.WARNING)
+                return None
+            with transaction.atomic():
+                link = ClientLink.objects.create(
+                    client_label=form.cleaned_data["client_label"],
+                    expires_on=form.cleaned_data["expires_on"],
+                )
+                LinkItem.objects.bulk_create(
+                    LinkItem(link=link, product=product, discount_pct=form.cleaned_data["discount_pct"], position=n)
+                    for n, product in enumerate(products)
+                )
+            self.message_user(
+                request, f"Link para «{link.client_label}» creado con {len(products)} producto(s).", messages.SUCCESS
+            )
+            return HttpResponseRedirect(reverse("admin:links_clientlink_change", args=[link.pk]))
+
+        skipped = queryset.count() - len(products)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Crear link para cliente",
+            "opts": self.opts,
+            "form": form,
+            "total": len(products),
+            "skipped": skipped,
+            "preview": products[:ASSIGN_PREVIEW_LIMIT],
+            "rest": max(len(products) - ASSIGN_PREVIEW_LIMIT, 0),
+            "selected_ids": request.POST.getlist(helpers.ACTION_CHECKBOX_NAME),
+            "select_across": request.POST.get("select_across") == "1",
+            "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+            "form_url": request.get_full_path(),
+            "media": self.media + form.media,
+        }
+        return TemplateResponse(request, "admin/links/create_link.html", context)

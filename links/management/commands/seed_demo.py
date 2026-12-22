@@ -1,8 +1,9 @@
 """
 Demo data: made-up shoes with drawn images and two client links.
 
-"Cliente Demo" shows several brands and lines (line cards first). "Cliente Demo Una Línea" shows a
-single group, so its products appear directly.
+"Cliente Demo" shows several brands (factories) and lines, so line cards come first. It includes one
+unavailable product and one with a photo per color. "Cliente Demo Una Línea" shows a single group, so
+its products appear directly.
 
     python manage.py seed_demo           # create (does nothing if demo data already exists)
     python manage.py seed_demo --reset   # soft-delete old demo products and links, then create
@@ -20,15 +21,20 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from PIL import Image, ImageDraw
 
-from catalog.models import Product, ProductImage
+from catalog.models import Factory, Product, ProductImage, factory_key
 from links.models import ClientLink, LinkItem
 
 DEMO_SKU_PREFIX = "DEMO-"
 DEMO_CLIENT = "Cliente Demo"
 DEMO_SINGLE_CLIENT = "Cliente Demo Una Línea"
 DEMO_SINGLE_GROUP = ("Andes Calzados", "Zapatillas")
+DEMO_PAUSED = "Urban Slip-On"  # shows "No disponible" with no price
+DEMO_COLOR_PHOTOS = "Runner Pro"  # one photo per color, chosen from the product detail
+DEMO_COLORS = {"Negro": (32, 32, 36), "Blanco": (225, 225, 225)}
+DEMO_FACTORY_CONTACT = "Demo · 11 5555-0000"
+DEMO_FACTORY_NOTES = "Fábrica de demostración"
 
-# name, brand, base price, discount %, category, colors, upper RGB, sole RGB
+# name, factory, base price, discount %, category, colors, upper RGB, sole RGB
 SHOES = [
     ("Runner Pro", "Andes Calzados", "48237.50", "15", "Zapatillas", "Negro, Blanco", (32, 32, 36), (240, 240, 240)),
     ("Urban Classic", "Andes Calzados", "39900.00", "10", "Urbanas", "Blanco", (235, 235, 230), (60, 60, 60)),
@@ -86,6 +92,14 @@ def shoe_image(upper: tuple, sole: tuple, size: int = 1200) -> SimpleUploadedFil
     return SimpleUploadedFile("demo-shoe.png", buf.getvalue(), content_type="image/png")
 
 
+def demo_factory(name: str) -> Factory:
+    factory, _ = Factory.objects.get_or_create(
+        name_key=factory_key(name),
+        defaults={"name": name, "contact": DEMO_FACTORY_CONTACT, "notes": DEMO_FACTORY_NOTES},
+    )
+    return factory
+
+
 class Command(BaseCommand):
     help = "Create demo shoes and the client links that show them."
 
@@ -105,12 +119,15 @@ class Command(BaseCommand):
                 self._write_link(link)
             return
 
+        # Demo factories are kept on --reset (PROTECT) and reused on the next run.
+        factories = {name: demo_factory(name) for name in dict.fromkeys(shoe[1] for shoe in SHOES)}
+
         link = ClientLink.objects.create(client_label=DEMO_CLIENT)
         single = ClientLink.objects.create(client_label=DEMO_SINGLE_CLIENT)
         for index, (name, brand, price, discount, category, colors, upper, sole) in enumerate(SHOES):
             product = Product.objects.create(
                 name=name,
-                brand=brand,
+                factory=factories[brand],
                 base_price=Decimal(price),
                 sku=f"{DEMO_SKU_PREFIX}{index + 1:03d}",
                 size_curve=SIZE_CURVES[index % len(SIZE_CURVES)],
@@ -118,8 +135,14 @@ class Command(BaseCommand):
                 colors=colors,
                 category=category,
                 description="Producto de demostración.",
+                status=Product.Status.PAUSED if name == DEMO_PAUSED else Product.Status.ACTIVE,
             )
-            ProductImage.objects.create(product=product, original=shoe_image(upper, sole), position=0)
+            if name == DEMO_COLOR_PHOTOS:
+                for position, (color, rgb) in enumerate(DEMO_COLORS.items()):
+                    image = shoe_image(rgb, sole)
+                    ProductImage.objects.create(product=product, original=image, position=position, color=color)
+            else:
+                ProductImage.objects.create(product=product, original=shoe_image(upper, sole), position=0)
             LinkItem.objects.create(link=link, product=product, discount_pct=Decimal(discount), position=index)
             if (brand, category) == DEMO_SINGLE_GROUP:
                 LinkItem.objects.create(link=single, product=product, discount_pct=Decimal(discount), position=index)

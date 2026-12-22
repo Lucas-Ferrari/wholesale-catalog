@@ -1,16 +1,24 @@
 """
-Products admin (contracts/admin.md § Products).
+Products and factories admin (contracts/admin.md § Products, § Factories).
 """
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin import helpers
 from django.contrib.admin.options import ActionLocation
 from django.contrib.auth.models import Group, User
+from django.db.models import Count, Q
+from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
+from unfold.contrib.filters.admin import RelatedDropdownFilter
+from unfold.widgets import (
+    UnfoldAdminSelectWidget,
+)
 
-from .models import Product, ProductImage
+from .models import Factory, Product, ProductImage
 from .templatetags.money import ars
 
 # Accounts exist only via `createsuperuser` / `changepassword` (constitution IV):
@@ -31,11 +39,105 @@ def _thumbnail(image: ProductImage | None, size: int = 56) -> str:
     )
 
 
+def _products_label(count: int) -> str:
+    return f"{count} producto{'' if count == 1 else 's'}"
+
+
+class FactoryProductInline(TabularInline):
+    """Bulk product entry on the factory page (FR-209, FR-210; research.md §8).
+
+    The fields reuse the model's validators, so rows follow the product form's rules. Django
+    validates the factory form and every row before saving anything (`all_valid` inside one
+    transaction), so one invalid row saves nothing. New rows get the model defaults: active, ARS.
+    """
+
+    model = Product
+    fk_name = "factory"
+    template = "admin/catalog/paginated_inline.html"
+    fields = ["name", "base_price", "sku", "size_curve", "colors", "status_label"]
+    readonly_fields = ["status_label"]
+    extra = 3
+    # Keeps a save under DATA_UPLOAD_MAX_NUMBER_FIELDS (~53 rows × ~8 fields per POST).
+    per_page = 50
+    can_delete = False  # products are never physically deleted (FR-002)
+    show_change_link = True  # photos, description, category… on the full product form
+    verbose_name = "producto"
+    verbose_name_plural = "Productos de esta fábrica"
+
+    def get_queryset(self, request):
+        # `pk` breaks name ties so inline pages are stable. Each row shows str(product), which
+        # reads product.factory: the formset only sets factory_id, so load it with the rows.
+        return super().get_queryset(request).not_deleted().select_related("factory").order_by("name", "pk")
+
+    @admin.display(description="estado")
+    def status_label(self, obj: Product) -> str:
+        return obj.get_status_display() if obj and obj.pk else "—"
+
+
+@admin.register(Factory)
+class FactoryAdmin(ModelAdmin):
+    """Factories are admin-only: never shown to clients (FR-208)."""
+
+    list_display = ["name", "contact", "product_count"]
+    # Also powers the product form's factory autocomplete (admin check E040).
+    search_fields = ["name"]
+    ordering = ["name_key"]
+    fields = ["name", "contact", "notes"]
+    inlines = [FactoryProductInline]
+
+    def get_queryset(self, request):
+        live = Q(products__status__in=[Product.Status.ACTIVE, Product.Status.PAUSED])
+        return super().get_queryset(request).annotate(_product_count=Count("products", filter=live))
+
+    @admin.display(description="productos", ordering="_product_count")
+    def product_count(self, obj: Factory) -> int:
+        return obj._product_count  # type: ignore[attr-defined]  # added by annotate() in get_queryset
+
+    def get_deleted_objects(self, objs, request):
+        """Factories with products (any status) can't be deleted: say why, in words (FR-206).
+
+        Django still renders its protected-objects page listing the products; this adds a
+        message naming each blocked factory and its product count. Used by the single delete
+        view and the bulk "delete selected" action.
+        """
+        deleted, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)
+        if protected:
+            # Products can never be deleted (ProductAdmin.has_delete_permission), so Django would
+            # show "your account lacks permission to delete: producto" instead of the protected
+            # list. Nothing is deleted while anything is protected, so that note only misleads.
+            # Any other missing permission (e.g. on the factory itself) is still reported.
+            perms_needed = perms_needed - {Product._meta.verbose_name}
+            blocked = (
+                Factory.objects.filter(pk__in=[factory.pk for factory in objs])
+                .annotate(total=Count("products"))
+                .filter(total__gt=0)
+                .order_by("name_key")
+            )
+            for factory in blocked:
+                self.message_user(
+                    request,
+                    f"No se puede eliminar la fábrica «{factory.name}» porque todavía tiene "
+                    f"{_products_label(factory.total)} (se cuentan también los pausados y eliminados). "
+                    "Primero pasá esos productos a otra fábrica.",
+                    messages.ERROR,
+                )
+        return deleted, model_count, perms_needed, protected
+
+
 class StatusFilter(admin.SimpleListFilter):
     """Default view hides deleted products; "Eliminados" shows only them (FR-002)."""
 
     title = "estado"
     parameter_name = "estado"
+
+    def __init__(self, request, params, model, model_admin):
+        super().__init__(request, params, model, model_admin)
+        # With `list_filter_submit`, Unfold's link-filter template (admin/filter.html) re-emits
+        # the active choice as a hidden input of the filter form, but only for filters exposing
+        # `lookup_kwarg` / `lookup_val` (Django's field filters). Without these, applying the
+        # factory dropdown on "Eliminados" or "Pausados" silently dropped `estado`.
+        self.lookup_kwarg = self.parameter_name
+        self.lookup_val = [self.value()] if self.value() else []
 
     def lookups(self, request, model_admin):
         return [
@@ -53,14 +155,14 @@ class StatusFilter(admin.SimpleListFilter):
 
     def queryset(self, request, queryset):
         value = self.value()
-        if value is None:
+        if not value:  # absent or an empty `estado=` both mean "Todos (sin eliminados)"
             return queryset.not_deleted()
         return queryset.filter(status=value)
 
 
 class ProductImageInline(TabularInline):
     model = ProductImage
-    fields = ["preview", "original", "position"]
+    fields = ["preview", "original", "color", "position"]
     readonly_fields = ["preview"]
     extra = 1
     max_num = 5
@@ -83,7 +185,7 @@ class ProductAdminForm(forms.ModelForm):
         model = Product
         fields = [
             "name",
-            "brand",
+            "factory",
             "base_price",
             "currency",
             "status",
@@ -107,18 +209,40 @@ class ProductAdminForm(forms.ModelForm):
         return new
 
 
+class AssignFactoryForm(forms.Form):
+    factory = forms.ModelChoiceField(
+        label="Fábrica",
+        queryset=Factory.objects.order_by("name_key"),
+        widget=UnfoldAdminSelectWidget,
+    )
+
+
+ASSIGN_PREVIEW_LIMIT = 50
+
+
 @admin.register(Product)
 class ProductAdmin(ModelAdmin):
     form = ProductAdminForm
     inlines = [ProductImageInline]
-    list_display = ["cover_thumbnail", "name", "brand", "price", "status", "updated_at"]
+    list_display = ["cover_thumbnail", "name", "factory_column", "price", "status", "updated_at"]
     list_display_links = ["name"]
-    list_filter = [StatusFilter, "brand", "category"]
-    search_fields = ["name", "brand", "sku"]
-    ordering = ["brand", "name"]
-    actions = ["pause_products", "reactivate_products", "soft_delete_products", "restore_products"]
+    list_select_related = ["factory"]
+    list_filter = [StatusFilter, ("factory", RelatedDropdownFilter), "category"]
+    # Unfold applies dropdown filters only through its filter form ("Aplicar filtros" button;
+    # Unfold ships no es-AR catalog, the string comes from locale/es_AR).
+    list_filter_submit = True
+    autocomplete_fields = ["factory"]
+    search_fields = ["name", "sku", "factory__name"]
+    ordering = ["factory__name_key", "name"]
+    actions = [
+        "pause_products",
+        "reactivate_products",
+        "soft_delete_products",
+        "restore_products",
+        "assign_factory",
+    ]
     fieldsets = [
-        (None, {"fields": ["name", "brand", "base_price", "currency", "status"]}),
+        (None, {"fields": ["name", "factory", "base_price", "currency", "status"]}),
         (
             "Datos opcionales",
             {"fields": ["sku", "size_curve", "min_bundle_qty", "colors", "category", "description"]},
@@ -126,7 +250,7 @@ class ProductAdmin(ModelAdmin):
     ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("images")
+        return super().get_queryset(request).select_related("factory").prefetch_related("images")
 
     def get_search_results(self, request, queryset, search_term):
         """The link product picker offers only active and paused products (data-model.md § LinkItem)."""
@@ -145,6 +269,10 @@ class ProductAdmin(ModelAdmin):
     @admin.display(description="")
     def cover_thumbnail(self, obj: Product) -> str:
         return _thumbnail(obj.cover)
+
+    @admin.display(description="fábrica", ordering="factory__name_key")
+    def factory_column(self, obj: Product) -> str:
+        return obj.factory.name
 
     @admin.display(description="precio base", ordering="base_price")
     def price(self, obj: Product) -> str:
@@ -178,21 +306,68 @@ class ProductAdmin(ModelAdmin):
                 request, f"{skipped} producto(s) no se modificaron (estado no compatible).", messages.WARNING
             )
 
-    @admin.action(description="Pausar")
+    @admin.action(description="Pausar", permissions=["change"])
     def pause_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.PAUSED, "pausados")
 
-    @admin.action(description="Reactivar")
+    @admin.action(description="Reactivar", permissions=["change"])
     def reactivate_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.ACTIVE, "reactivados")
 
-    @admin.action(description="Eliminar")
+    @admin.action(description="Eliminar", permissions=["change"])
     def soft_delete_products(self, request, queryset):
         self._transition(request, queryset, Product.Status.DELETED, "eliminados")
 
-    @admin.action(description="Restaurar (queda pausado)")
+    @admin.action(description="Restaurar (queda pausado)", permissions=["change"])
     def restore_products(self, request, queryset):
         restorable = queryset.filter(status=Product.Status.DELETED)
         self._transition(request, restorable, Product.Status.PAUSED, "restaurados")
         if skipped := queryset.count() - restorable.count():
             self.message_user(request, f"{skipped} producto(s) no estaban eliminados.", messages.WARNING)
+
+    # --- Factory action (FR-211; research.md §9) -------------------------------------------
+
+    @admin.action(description="Asignar fábrica", permissions=["change"])
+    def assign_factory(self, request, queryset):
+        """Move the selection to one factory after a confirmation page.
+
+        The page's form posts back to the changelist (same querystring) with `action`,
+        `post=yes`, the selected ids and `select_across`, and never `index`: that is what makes
+        Django route it to this action again (see the template).
+        """
+        form = AssignFactoryForm(request.POST if "post" in request.POST else None)
+        if form.is_bound and form.is_valid():
+            target = form.cleaned_data["factory"]
+            total = queryset.count()
+            if not total:
+                # e.g. "select all" over a filter that no longer matches anything.
+                self.message_user(request, "No había productos seleccionados.", messages.WARNING)
+                return None
+            changed = (
+                Product.objects.filter(pk__in=queryset.values("pk"))
+                .exclude(factory=target)
+                .update(factory=target, updated_at=timezone.now())
+            )
+            if changed:
+                self.message_user(request, f"{changed} producto(s) asignado(s) a «{target.name}».", messages.SUCCESS)
+            if unchanged := total - changed:
+                self.message_user(request, f"{unchanged} producto(s) ya estaban en esa fábrica.", messages.INFO)
+            return None
+
+        total = queryset.count()
+        preview = list(queryset.select_related("factory")[:ASSIGN_PREVIEW_LIMIT])
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Asignar fábrica",
+            "opts": self.opts,
+            "form": form,
+            "total": total,
+            "preview": preview,
+            "rest": total - len(preview),
+            "selected_ids": request.POST.getlist(helpers.ACTION_CHECKBOX_NAME),
+            "select_across": request.POST.get("select_across") == "1",
+            "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+            "form_url": request.get_full_path(),
+            "media": self.media + form.media,
+        }
+        return TemplateResponse(request, "admin/catalog/product/assign_factory.html", context)

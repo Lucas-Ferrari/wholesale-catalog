@@ -7,7 +7,7 @@ from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from catalog.models import Product
+from catalog.models import Factory, Product
 from importer import service
 from importer.models import ImportBatch
 from tests.support.supplier_pdfs import Row, photo_catalog_pdf, price_list_pdf
@@ -40,7 +40,12 @@ def test_one_product_per_code_with_merged_colors_and_photos():
         price_list(Row("ZAP MH QA1", "NEGRO"), Row("ZAP MH QA1", "AZUL"), Row("ZAP MH QA1", "ROJO", delivery="AGOTADO"))
     )
     product = Product.objects.get()
-    assert (product.sku, product.name, product.brand, product.category) == ("ZAP MH QA1", "ZAP MH QA1", "Gummi", LINE)
+    assert (product.sku, product.name, product.factory.name, product.category) == (
+        "ZAP MH QA1",
+        "ZAP MH QA1",
+        "Gummi",
+        LINE,
+    )
     assert (product.colors, product.size_curve, product.status) == ("NEGRO, AZUL", "39/45", Product.Status.ACTIVE)
     assert (product.base_price, product.currency) == (Decimal("10000.00"), "ARS")
     assert product.images.count() == 3
@@ -119,8 +124,8 @@ def test_reimport_changes_nothing_and_a_new_list_updates_the_price():
     assert (product.base_price, product.sku, product.images.count()) == (Decimal("12000.00"), "ZAP MH QA1", 1)
 
 
-def test_conflicting_price_is_flagged_and_not_applied(make_product):
-    make_product(sku="QA2", brand="Gummi", base_price="500")
+def test_conflicting_price_is_flagged_and_not_applied(make_product, make_factory):
+    make_product(sku="QA2", factory=make_factory("Gummi"), base_price="500")
     rows = (
         Row("QA1", "NEGRO"),
         Row("QA1", "AZUL", price="$ 11.000", final="$ 8.800"),
@@ -155,10 +160,10 @@ def test_sold_out_existing_product_is_paused_and_not_reactivated_later():
     assert Product.objects.get().status == Product.Status.PAUSED
 
 
-def test_missing_and_deleted_products_are_only_reported(make_product):
-    absent = make_product(sku="QA9", brand="Gummi", category=LINE)
-    other_line = make_product(sku="QA8", brand="Gummi", category="OTRA")
-    deleted = make_product(sku="QA1", brand="Gummi", status=Product.Status.DELETED, base_price="5")
+def test_missing_and_deleted_products_are_only_reported(make_product, make_factory):
+    absent = make_product(sku="QA9", factory=make_factory("Gummi"), category=LINE)
+    other_line = make_product(sku="QA8", factory=make_factory("Gummi"), category="OTRA")
+    deleted = make_product(sku="QA1", factory=make_factory("Gummi"), status=Product.Status.DELETED, base_price="5")
 
     plan, _ = run(price_list(Row("QA1"), Row("QA2")))
 
@@ -178,8 +183,8 @@ def test_catalog_photos_win_and_are_capped_at_five():
     assert summary["photos"] == 6
 
 
-def test_photo_catalog_alone_adds_photos_to_products_without_them(make_product):
-    product = make_product(sku="ZAP QA1", brand="Gummi", base_price="100")
+def test_photo_catalog_alone_adds_photos_to_products_without_them(make_product, make_factory):
+    product = make_product(sku="ZAP QA1", factory=make_factory("Gummi"), base_price="100")
     fotos = ("fotos.pdf", photo_catalog_pdf([("ZAP QA-1", 2)]))
     run(fotos)
     run(fotos)
@@ -195,16 +200,80 @@ def test_staged_photos_are_removed_after_apply(django_capture_on_commit_callback
     assert not any(default_storage.exists(path) for path in service.staged_photos(batch))
 
 
+# --- Factories and products already loaded by hand (specs/007) --------------------------------
+
+
+def test_missing_factory_is_created_on_confirm_only():
+    batch = service.stage([price_list(Row("QA1"))], "Gummi")
+    plan = service.plan_for(batch)
+    assert plan.factory is None
+    assert not Factory.objects.exists()
+
+    service.apply_batch(batch, True, plan.fingerprint())
+
+    assert Product.objects.get().factory == Factory.objects.get(name="Gummi")
+
+
+def test_existing_factory_is_matched_ignoring_case(make_factory, make_product):
+    factory = make_factory("GUMMI")
+    product = make_product(sku="QA1", factory=factory, base_price="1", colors="Negro", size_curve="39-45")
+
+    plan, summary = run(price_list(Row("QA1", "NEGRO")))
+
+    assert (Factory.objects.count(), Product.objects.count(), summary["new"]) == (1, 1, 0)
+    product.refresh_from_db()
+    # Hand-typed colors and curve that only differ in case or separators are kept.
+    assert (product.base_price, product.colors, product.size_curve) == (Decimal("10000.00"), "Negro", "39-45")
+    assert plan.updates[0].changes == ["precio", f"categoría: {LINE}", "1 foto(s)"]
+
+
+def test_product_without_sku_is_matched_by_its_name_and_gets_the_code(make_factory, make_product):
+    product = make_product(name="zap qa-1", factory=make_factory("Gummi"), base_price="1")
+
+    _, summary = run(price_list(Row("QA1")))
+    plan, again = run(price_list(Row("QA1")))
+
+    product.refresh_from_db()
+    assert (product.name, product.sku, product.base_price) == ("zap qa-1", "QA1", Decimal("10000.00"))
+    assert (Product.objects.count(), summary["new"], again["updated"], len(plan.unchanged)) == (1, 0, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("factory", "name", "sku", "reason"),
+    [
+        ("Gummi", "Zapatilla QA1 urbana", "", "no tiene SKU"),
+        ("Otra", "Modelo", "QA1", "otra fábrica (Otra)"),
+        ("Otra", "QA1", "", "otra fábrica (Otra)"),
+    ],
+)
+def test_a_possible_duplicate_is_not_created(make_factory, make_product, factory, name, sku, reason):
+    make_product(name=name, sku=sku, factory=make_factory(factory))
+
+    plan, summary = run(price_list(Row("QA1")))
+
+    assert (summary["new"], Product.objects.count()) == (0, 1)
+    assert reason in plan.skipped[0].flags[-1]
+
+
+def test_preview_says_whether_the_factory_will_be_created(admin_client, make_factory):
+    upload_via_admin(admin_client, price_list(Row("QA1")))
+    preview = reverse("admin:importer_preview", args=[ImportBatch.objects.get().pk])
+    assert "se crea al confirmar" in admin_client.get(preview).content.decode()
+
+    make_factory("gummi")
+    assert "se crea al confirmar" not in admin_client.get(preview).content.decode()
+
+
 def upload_via_admin(client, *files):
     uploads = [SimpleUploadedFile(name, data, content_type="application/pdf") for name, data in files]
-    return client.post(reverse("admin:importer_importbatch_add"), {"brand": "Gummi", "pdfs": uploads})
+    return client.post(reverse("admin:importer_importbatch_add"), {"factory": "Gummi", "pdfs": uploads})
 
 
 def test_admin_upload_preview_confirm(admin_client):
     assert admin_client.get(reverse("admin:importer_importbatch_add")).status_code == 200
     response = upload_via_admin(admin_client, price_list(Row("QA1"), Row("QA2", delivery="AGOTADO")))
     batch = ImportBatch.objects.get()
-    assert batch.brand == "Gummi"
+    assert batch.factory_name == "Gummi"
     preview = reverse("admin:importer_preview", args=[batch.pk])
     assert response.headers["Location"] == preview
 
@@ -230,12 +299,12 @@ def test_admin_upload_preview_confirm(admin_client):
     assert admin_client.get(reverse("admin:importer_importbatch_changelist")).status_code == 200
 
 
-def test_confirming_a_stale_preview_shows_it_again(admin_client, make_product):
+def test_confirming_a_stale_preview_shows_it_again(admin_client, make_product, make_factory):
     upload_via_admin(admin_client, price_list(Row("QA1")))
     batch = ImportBatch.objects.get()
     preview = reverse("admin:importer_preview", args=[batch.pk])
     fingerprint = admin_client.get(preview).context["plan"].fingerprint()
-    make_product(sku="QA1", brand="Gummi", base_price="1")
+    make_product(sku="QA1", factory=make_factory("Gummi"), base_price="1")
 
     response = admin_client.post(preview, {"confirm": "", "fingerprint": fingerprint})
 

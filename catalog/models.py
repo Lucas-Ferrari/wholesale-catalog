@@ -2,6 +2,7 @@
 Catalog entities: data-model.md § Product and § ProductImage.
 """
 
+import unicodedata
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -14,6 +15,59 @@ from django.dispatch import receiver
 from .images import delete_files, generate_renditions, rendition_filename, validate_image
 
 MAX_IMAGES_PER_PRODUCT = 5
+DUPLICATE_FACTORY_MESSAGE = "Ya existe una fábrica con ese nombre."
+
+
+def factory_key(name: str) -> str:
+    """Caseless key for factory names: trimmed, NFKC-normalized, casefolded (research.md §2)."""
+    return unicodedata.normalize("NFKC", name.strip()).casefold()
+
+
+class Factory(models.Model):
+    """Supplier a product comes from. Admin only: never shown to clients (FR-208)."""
+
+    name = models.CharField("nombre", max_length=120)
+    # Unbounded on purpose: NFKC + casefold can make the key much longer than the name.
+    name_key = models.TextField(unique=True, editable=False)
+    contact = models.CharField("contacto / teléfono", max_length=200, blank=True)
+    notes = models.TextField("notas", blank=True)
+    created_at = models.DateTimeField("creada", auto_now_add=True)
+    updated_at = models.DateTimeField("actualizada", auto_now=True)
+
+    class Meta:
+        verbose_name = "fábrica"
+        verbose_name_plural = "fábricas"
+        ordering = ["name_key"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def save(self, *args, **kwargs) -> None:
+        self.name = (self.name or "").strip()
+        self.name_key = factory_key(self.name)
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "name" in update_fields:
+            kwargs["update_fields"] = {*update_fields, "name_key"}
+        super().save(*args, **kwargs)
+
+    def clean_fields(self, exclude=None) -> None:
+        # Strip first so a whitespace-only name fails the normal "blank" validation.
+        self.name = (self.name or "").strip()
+        super().clean_fields(exclude=exclude)
+
+    def clean(self) -> None:
+        super().clean()
+        self.name = (self.name or "").strip()
+        if not self.name:
+            return
+        self.name_key = factory_key(self.name)
+        if Factory.objects.filter(name_key=self.name_key).exclude(pk=self.pk).exists():
+            raise ValidationError({"name": DUPLICATE_FACTORY_MESSAGE})
+
+    def validate_unique(self, exclude=None) -> None:
+        # clean() already reports a duplicate key on `name` with our own message.
+        super().validate_unique(exclude={*(exclude or ()), "name_key"})
+
 
 PRODUCT_DELETION_MESSAGE = (
     'Products are never physically deleted. Set status="deleted" instead '
@@ -54,7 +108,14 @@ class Product(models.Model):
     }
 
     name = models.CharField("nombre / modelo", max_length=200)
-    brand = models.CharField("marca / fábrica", max_length=120)
+    factory = models.ForeignKey(
+        Factory,
+        on_delete=models.PROTECT,
+        related_name="products",
+        verbose_name="fábrica",
+        # product_factory_name_idx leads with factory_id, so a separate FK index would be redundant.
+        db_index=False,
+    )
     base_price = models.DecimalField(
         "precio base",
         max_digits=12,
@@ -77,14 +138,14 @@ class Product(models.Model):
     class Meta:
         verbose_name = "producto"
         verbose_name_plural = "productos"
-        ordering = ["brand", "name"]
-        indexes = [models.Index(fields=["brand", "name"], name="product_brand_name_idx")]
+        ordering = ["name"]
+        indexes = [models.Index(fields=["factory", "name"], name="product_factory_name_idx")]
         constraints = [
             models.CheckConstraint(condition=Q(base_price__gt=0), name="product_base_price_positive"),
         ]
 
     def __str__(self) -> str:
-        return f"{self.name} ({self.brand})"
+        return f"{self.name} ({self.factory.name})"
 
     def delete(self, *args, **kwargs):
         raise ProductDeletionError(PRODUCT_DELETION_MESSAGE)
@@ -96,6 +157,17 @@ class Product(models.Model):
     @classmethod
     def can_transition(cls, current: str, new: str) -> bool:
         return current == new or new in cls.TRANSITIONS.get(current, set())
+
+    @property
+    def color_list(self) -> list[str]:
+        """Colors as typed in `colors` (comma-separated), blanks and repeats dropped."""
+        seen, result = set(), []
+        for raw in self.colors.split(","):
+            name = raw.strip()
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                result.append(name)
+        return result
 
     @property
     def cover(self) -> ProductImage | None:
@@ -115,6 +187,12 @@ class ProductImage(models.Model):
     rendition_480 = models.CharField(max_length=255, blank=True, editable=False)
     rendition_1200 = models.CharField(max_length=255, blank=True, editable=False)
     position = models.PositiveSmallIntegerField("orden", default=0)
+    color = models.CharField(
+        "color",
+        max_length=60,
+        blank=True,
+        help_text="Opcional: uno de los colores del producto. Al elegir ese color se muestra esta foto.",
+    )
     created_at = models.DateTimeField("subida", auto_now_add=True)
 
     class Meta:
@@ -154,6 +232,16 @@ class ProductImage(models.Model):
 
     def clean(self) -> None:
         super().clean()
+        self.color = self.color.strip()
+        product = self.product if self.product_id or "product" in self._state.fields_cache else None
+        # A stored tag stays valid when its color later leaves the product (an import drops sold-out
+        # colors), so saving the product is not blocked and the tag works again if the color returns.
+        stored = ProductImage.objects.filter(pk=self.pk).values_list("color", flat=True) if self.pk else []
+        if self.color and product is not None and self.color not in stored:
+            match = next((c for c in product.color_list if c.casefold() == self.color.casefold()), None)
+            if match is None:
+                raise ValidationError({"color": "Tiene que ser uno de los colores cargados en el producto."})
+            self.color = match
         if self.product_id is None:
             return
         others = ProductImage.objects.filter(product_id=self.product_id).exclude(pk=self.pk)

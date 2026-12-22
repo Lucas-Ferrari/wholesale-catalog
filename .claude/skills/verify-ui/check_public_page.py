@@ -55,11 +55,19 @@ def check_headers(label: str, headers) -> None:
         )
 
 
-def check_no_javascript(label: str, html: str) -> None:
+def check_javascript_is_optional(label: str, html: str) -> None:
+    """Only the two theme scripts (specs/002): everything else must be in the server HTML."""
+    scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", html, re.I | re.S)
+    theme = len(scripts) == 2 and "catalog-theme" in scripts[0] and "public/theme" in html
     check(
-        not re.search(r"<script\b|\son[a-z]+\s*=|javascript:", html, re.I),
-        f"{label}: page has no JavaScript",
+        theme and not re.search(r"\son[a-z]+\s*=|javascript:", html, re.I),
+        f"{label}: no JavaScript besides the theme scripts",
         "Render it server-side in the template (constitution III); remove the script.",
+    )
+    check(
+        not re.search(r"\bfinal", re.sub(r"<script\b.*?</script>|<[^>]+>", " ", html, flags=re.S), re.I),
+        f'{label}: visible text never says "final"',
+        "The base price is the list price (specs/007); reword the string.",
     )
 
 
@@ -78,7 +86,7 @@ def fetch_page(label: str, url: str) -> str:
     status, headers, html = fetch(url)
     check(status == 200, f"{label}: status 200 (got {status})", "Run seed_demo --reset, check the server log.")
     check_headers(label, headers)
-    check_no_javascript(label, html)
+    check_javascript_is_optional(label, html)
     return html
 
 
@@ -87,12 +95,27 @@ def check_groups(url: str, index: str) -> None:
     groups = re.findall(r'<a class="group-card[^"]*" href="([^"]+)"', index)
     check(len(groups) >= 2, f"card screen: {len(groups)} group cards", "See links/views.py (_groups).")
     check("price__" not in index, "card screen: no product prices", "Cards show title, count and cover only.")
+    check("Andes Calzados" in index, "card screen: shows the factory name", "The factory is the brand (specs/007).")
+    check("5555-0000" not in index, "card screen: no factory contact", "Only the factory's name is public.")
     check("?ver=todo" in index, 'card screen: offers "Ver todo"', "Restore it in link_detail.html.")
 
     everything = fetch_page("ver todo", f"{url}?ver=todo")
     headings = everything.count('class="group__title"')
     check(headings == len(groups), f"ver todo: one heading per group ({headings})", "See link_detail.html.")
     prices = check_prices("ver todo", everything)
+    check('class="card__brand"' in everything, "ver todo: product cards show the factory name", "See _product_card.")
+    check(
+        "5555-0000" not in everything and "Fábrica de demostración" not in everything,
+        "ver todo: no factory contact or notes",
+        "Only the factory's name is public.",
+    )
+    unavailable = re.findall(r'<article class="card card--unavailable">.*?</article>', everything, re.S)
+    check(
+        bool(unavailable) and not any("price__" in card for card in unavailable),
+        f"ver todo: {len(unavailable)} unavailable card(s) with no price",
+        "See links/templates/links/_product_card.html.",
+    )
+    check(" popover " in everything, "ver todo: product detail popover present", "See _product_card.html.")
     for expected in KNOWN_PRICES:
         check(
             expected in prices,
@@ -119,7 +142,7 @@ def main() -> None:
     status, headers, html = fetch(args.url)
     check(status == 200, f"active link: status 200 (got {status})", "Run seed_demo --reset, check the server log.")
     check_headers("active link", headers)
-    check_no_javascript("active link", html)
+    check_javascript_is_optional("active link", html)
     check('name="viewport"' in html, "active link: has a viewport meta", "Restore it in base_public.html.")
     check('name="robots" content="noindex' in html, "active link: noindex meta", "Restore it in base_public.html.")
     check("/admin" not in html, "active link: no admin URL", "Remove the admin link (constitution III).")

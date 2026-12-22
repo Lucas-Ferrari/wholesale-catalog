@@ -17,7 +17,8 @@ class ImportBatch(models.Model):
     created_at = models.DateTimeField("subida", auto_now_add=True)
     applied_at = models.DateTimeField("aplicada", null=True, blank=True)
     status = models.CharField("estado", max_length=10, choices=Status.choices, default=Status.STAGED)
-    brand = models.CharField("marca", max_length=120)
+    # The factory's name as typed. Matched case-insensitively; a new factory is created only on confirm.
+    factory_name = models.CharField("fábrica", max_length=120)
     currency = models.CharField("moneda", max_length=3, choices=Product.Currency.choices, default=Product.Currency.ARS)
     files = models.JSONField("archivos", default=list)
     rows = models.JSONField("filas", default=list)  # StagedRow.to_json()
@@ -32,4 +33,4 @@ class ImportBatch(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self) -> str:
-        return f"Importación {self.pk} ({self.brand})"
+        return f"Importación {self.pk} ({self.factory_name})"

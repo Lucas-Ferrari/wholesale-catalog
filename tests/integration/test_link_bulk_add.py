@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from catalog.models import Product
+from catalog.models import Factory, Product
 from links.models import ClientLink, LinkItem
 
 pytestmark = pytest.mark.django_db
@@ -83,10 +83,15 @@ def _empty_add_data(**overrides):
     return data
 
 
+def _factory_id(name: str) -> str:
+    return str(Factory.objects.get(name=name).pk)
+
+
 @pytest.fixture
-def big_link(db):
+def big_link(make_factory):
+    factory = make_factory("Marca Grande")
     products = Product.objects.bulk_create(
-        Product(name=f"Modelo {n:03d}", brand="Marca Grande", base_price=Decimal("100.00")) for n in range(430)
+        Product(name=f"Modelo {n:03d}", factory=factory, base_price=Decimal("100.00")) for n in range(430)
     )
     link = ClientLink.objects.create(client_label="Cliente de Prueba")
     LinkItem.objects.bulk_create(LinkItem(link=link, product=p, position=n) for n, p in enumerate(products))
@@ -157,14 +162,14 @@ def test_every_row_of_a_page_can_be_removed(admin_client, big_link):
 
 
 @pytest.fixture
-def catalog(make_product):
+def catalog(make_product, make_factory):
     return {
-        "a1": make_product(name="A1", brand="Marca A", category="Botas"),
-        "a2": make_product(name="A2", brand="Marca A"),
-        "a_paused": make_product(name="A3", brand="Marca A", status=Product.Status.PAUSED),
-        "a_deleted": make_product(name="A4", brand="Marca A", status=Product.Status.DELETED),
-        "b_boot": make_product(name="B1", brand="Marca B", category="Botas"),
-        "b_other": make_product(name="B2", brand="Marca B", category="Sandalias"),
+        "a1": make_product(name="A1", factory=make_factory("Marca A"), category="Botas"),
+        "a2": make_product(name="A2", factory=make_factory("Marca A")),
+        "a_paused": make_product(name="A3", factory=make_factory("Marca A"), status=Product.Status.PAUSED),
+        "a_deleted": make_product(name="A4", factory=make_factory("Marca A"), status=Product.Status.DELETED),
+        "b_boot": make_product(name="B1", factory=make_factory("Marca B"), category="Botas"),
+        "b_other": make_product(name="B2", factory=make_factory("Marca B"), category="Sandalias"),
     }
 
 
@@ -177,7 +182,7 @@ def _messages(response) -> str:
 
 
 def test_new_link_from_a_brand_adds_only_active_products(admin_client, catalog):
-    response = admin_client.post(ADD, _empty_add_data(add_brands=["Marca A"], add_discount_pct="12.5"))
+    response = admin_client.post(ADD, _empty_add_data(add_factories=[_factory_id("Marca A")], add_discount_pct="12.5"))
     assert response.status_code == 302
     assert _items(ClientLink.objects.get()) == {"A1": Decimal("12.50"), "A2": Decimal("12.50")}
     assert "2 producto(s) agregados" in _messages(response)
@@ -189,7 +194,7 @@ def test_new_link_from_a_line_with_the_default_discount(admin_client, catalog):
 
 
 def test_brand_and_line_are_combined_without_duplicates(admin_client, catalog):
-    data = _empty_add_data(add_brands=["Marca A"], add_categories=["Botas"])
+    data = _empty_add_data(add_factories=[_factory_id("Marca A")], add_categories=["Botas"])
     assert admin_client.post(ADD, data).status_code == 302
     assert sorted(_items(ClientLink.objects.get())) == ["A1", "A2", "B1"]
 
@@ -199,7 +204,7 @@ def test_products_already_in_the_link_are_left_untouched(admin_client, catalog, 
     original = link.items.get()
     url = _change_url(link)
     data = _browser_fields(admin_client, url)
-    data["add_brands"] = ["Marca A"]
+    data["add_factories"] = [_factory_id("Marca A")]
     data["add_discount_pct"] = ["5"]
     response = admin_client.post(url, data)
     assert response.status_code == 302
@@ -208,13 +213,13 @@ def test_products_already_in_the_link_are_left_untouched(admin_client, catalog, 
     assert link.items.get(product=catalog["a2"]).position > original.position
     assert "1 producto(s) agregados" in _messages(response)
 
-    again = admin_client.post(url, {**_browser_fields(admin_client, url), "add_brands": ["Marca A"]})
+    again = admin_client.post(url, {**_browser_fields(admin_client, url), "add_factories": [_factory_id("Marca A")]})
     assert "No se agregaron productos" in _messages(again)
     assert link.items.count() == 2
 
 
 def test_a_row_added_by_hand_keeps_its_own_discount(admin_client, catalog):
-    data = _empty_add_data(add_brands=["Marca A"], add_discount_pct="5")
+    data = _empty_add_data(add_factories=[_factory_id("Marca A")], add_discount_pct="5")
     data.update(
         {
             "items-TOTAL_FORMS": "1",
@@ -227,9 +232,9 @@ def test_a_row_added_by_hand_keeps_its_own_discount(admin_client, catalog):
     assert _items(ClientLink.objects.get()) == {"A1": Decimal("5"), "A2": Decimal("30")}
 
 
-def test_products_added_to_the_brand_later_are_not_added(admin_client, catalog, make_product):
-    admin_client.post(ADD, _empty_add_data(add_brands=["Marca A"]))
-    make_product(name="A nuevo", brand="Marca A")
+def test_products_added_to_the_brand_later_are_not_added(admin_client, catalog, make_product, make_factory):
+    admin_client.post(ADD, _empty_add_data(add_factories=[_factory_id("Marca A")]))
+    make_product(name="A nuevo", factory=make_factory("Marca A"))
     assert ClientLink.objects.get().items.count() == 2
 
 
@@ -242,7 +247,9 @@ def test_products_added_to_the_brand_later_are_not_added(admin_client, catalog, 
     ],
 )
 def test_invalid_bulk_discount_saves_nothing(admin_client, catalog, discount, message):
-    response = admin_client.post(ADD, _empty_add_data(add_brands=["Marca A"], add_discount_pct=discount))
+    response = admin_client.post(
+        ADD, _empty_add_data(add_factories=[_factory_id("Marca A")], add_discount_pct=discount)
+    )
     assert response.status_code == 200
     assert message in response.content.decode()
     assert not ClientLink.objects.exists()
@@ -254,19 +261,44 @@ def test_new_link_with_nothing_selected_is_still_rejected(admin_client, catalog)
     assert not ClientLink.objects.exists()
 
 
-def test_form_offers_brands_and_lines_with_active_products(admin_client, catalog, make_product):
-    make_product(brand="Marca Pausada", category="Oculta", status=Product.Status.PAUSED)
+def test_form_offers_brands_and_lines_with_active_products(admin_client, catalog, make_product, make_factory):
+    make_product(factory=make_factory("Marca Pausada"), category="Oculta", status=Product.Status.PAUSED)
     response = admin_client.get(ADD)
     fields = response.context["adminform"].form.fields
-    assert list(fields["add_brands"].choices) == [("Marca A", "Marca A (2)"), ("Marca B", "Marca B (2)")]
+    assert list(fields["add_factories"].choices) == [
+        (_factory_id("Marca A"), "Marca A (2)"),
+        (_factory_id("Marca B"), "Marca B (2)"),
+    ]
     assert list(fields["add_categories"].choices) == [("Botas", "Botas (2)"), ("Sandalias", "Sandalias (1)")]
     assert "no se agregan solos" in response.content.decode()
 
 
-def test_a_brand_of_400_products_is_added_in_one_save(admin_client):
+def test_a_brand_of_400_products_is_added_in_one_save(admin_client, make_factory):
+    factory = make_factory("Marca Grande")
     Product.objects.bulk_create(
-        Product(name=f"Modelo {n:03d}", brand="Marca Grande", base_price=Decimal("100.00")) for n in range(430)
+        Product(name=f"Modelo {n:03d}", factory=factory, base_price=Decimal("100.00")) for n in range(430)
     )
-    response = admin_client.post(ADD, _empty_add_data(add_brands=["Marca Grande"], add_discount_pct="10"))
+    response = admin_client.post(ADD, _empty_add_data(add_factories=[str(factory.pk)], add_discount_pct="10"))
     assert response.status_code == 302
     assert LinkItem.objects.filter(discount_pct=Decimal("10")).count() == 430
+
+
+def test_create_link_from_the_product_list_then_add_a_factory(admin_client, make_factory, make_product):
+    """specs/002 create-link action and specs/004 bulk add with pagination, on the same link."""
+    factory = make_factory("Marca Grande")
+    picked = make_product(name="Suelto", factory=make_factory("Otra"))
+    Product.objects.bulk_create(
+        Product(name=f"Modelo {n:03d}", factory=factory, base_price=Decimal("100.00")) for n in range(120)
+    )
+    data = {"action": "create_link", "post": "yes", "_selected_action": [picked.pk]}
+    data |= {"client_label": "Cliente", "discount_pct": "10", "expires_on": ""}
+    response = admin_client.post(reverse("admin:catalog_product_changelist"), data)
+    url = response.headers["Location"]
+
+    response = admin_client.post(url, {**_browser_fields(admin_client, url), "add_factories": [str(factory.pk)]})
+
+    assert response.status_code == 302
+    link = ClientLink.objects.get()
+    assert link.items.count() == 121
+    assert link.items.get(product=picked).discount_pct == Decimal("10")
+    assert admin_client.get(f"{url}?items-page=3").status_code == 200

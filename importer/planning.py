@@ -12,7 +12,7 @@ from typing import cast
 
 from django.db.models import CharField
 
-from catalog.models import MAX_IMAGES_PER_PRODUCT, Product
+from catalog.models import MAX_IMAGES_PER_PRODUCT, Factory, Product, factory_key
 
 from .codes import match_key, suggest_matches
 from .staging import PHOTO_CATALOG, PRICE_LIST, StagedRow
@@ -91,6 +91,7 @@ class Plan:
     photos_without_price: list[str] = field(default_factory=list)
     assignments: list[Assignment] = field(default_factory=list)
     targets: list[tuple[str, str]] = field(default_factory=list)  # (match key, code) a photo code can go to
+    factory: Factory | None = None  # None: confirming creates it
 
     @property
     def assigned(self) -> list[Assignment]:
@@ -137,7 +138,8 @@ class Plan:
             for i in self.items
         ]
         codes = [[a.key, a.target] for a in self.assignments]
-        return hashlib.sha256(json.dumps([state, codes]).encode()).hexdigest()
+        factory = self.factory.pk if self.factory else None
+        return hashlib.sha256(json.dumps([factory, state, codes]).encode()).hexdigest()
 
 
 def _distinct(values: Iterable[str]) -> list[str]:
@@ -151,6 +153,11 @@ def _distinct(values: Iterable[str]) -> list[str]:
 
 def _curve_key(curve: str) -> str:
     return re.sub(r"\s+", " ", curve.upper().replace("-", "/")).strip()
+
+
+def _same_colors(first: str, second: str) -> bool:
+    keys = [{" ".join(c.upper().split()) for c in value.split(",") if c.strip()} for value in (first, second)]
+    return keys[0] == keys[1]
 
 
 def _fit(model_field: str, value: str, item: Item) -> str:
@@ -173,7 +180,7 @@ def _assign(
         for key, products in existing.items()
         if len(products) == 1 and products[0].status != Product.Status.DELETED
     }
-    targets = {key: product.sku for key, product in loaded.items()}
+    targets = {key: product.sku or product.name for key, product in loaded.items()}
     targets |= {key: targets.get(key, rows[0].code) for key, rows in listed.items()}
     unmatched = [key for key in catalog if key not in listed and key not in loaded]
     known = set(listed) | set(existing)
@@ -188,8 +195,48 @@ def _assign(
     return sorted(targets.items(), key=lambda pair: pair[1]), assignments
 
 
-def build_plan(rows: list[StagedRow], brand: str, chosen: dict[str, str] | None = None) -> Plan:
-    plan = Plan()
+def _catalog_products(factory: Factory | None) -> tuple[dict[str, list[Product]], dict[str, list[Product]]]:
+    """The factory's products by match key, and every other factory's live ones.
+
+    A product without SKU (loaded by hand) is matched by its name.
+    """
+    own: dict[str, list[Product]] = {}
+    others: dict[str, list[Product]] = {}
+    for product in Product.objects.select_related("factory").prefetch_related("images").order_by("pk"):
+        key = match_key(product.sku or product.name)
+        if not key:
+            continue
+        if factory and product.factory_id == factory.pk:
+            own.setdefault(key, []).append(product)
+        elif product.status != Product.Status.DELETED:
+            others.setdefault(key, []).append(product)
+    return own, others
+
+
+def _mentions(name: str, key: str) -> bool:
+    """Some run of words in `name` reads as the code `key`."""
+    words = name.split()
+    spans = (" ".join(words[a:b]) for a in range(len(words)) for b in range(a + 1, len(words) + 1))
+    return any(match_key(span) == key for span in spans)
+
+
+def _possible_duplicate(key: str, own: dict[str, list[Product]], others: dict[str, list[Product]]) -> str:
+    """Why a code with no exact match must not become a new product; "" if it can."""
+    if matches := others.get(key):
+        names = ", ".join(sorted({p.factory.name for p in matches}))
+        return (
+            f"No se crea: ya hay un producto con este código en otra fábrica ({names}). "
+            "Si es el mismo, pasalo a esta con «Asignar fábrica» y volvé a importar."
+        )
+    for products in own.values():
+        for product in products:
+            if not product.sku and product.status != Product.Status.DELETED and _mentions(product.name, key):
+                return f"No se crea: puede ser «{product.name}», que no tiene SKU. Cargale el SKU y volvé a importar."
+    return ""
+
+
+def build_plan(rows: list[StagedRow], factory_name: str, chosen: dict[str, str] | None = None) -> Plan:
+    plan = Plan(factory=Factory.objects.filter(name_key=factory_key(factory_name)).first())
     listed: dict[str, list[StagedRow]] = {}
     catalog: dict[str, tuple[str, list[str]]] = {}
     for row in rows:
@@ -199,10 +246,7 @@ def build_plan(rows: list[StagedRow], brand: str, chosen: dict[str, str] | None 
         elif row.kind == PHOTO_CATALOG:
             catalog.setdefault(key, (row.code, []))[1].extend(row.photos)
 
-    existing: dict[str, list[Product]] = {}
-    for product in Product.objects.filter(brand__iexact=brand).prefetch_related("images"):
-        if product.sku:
-            existing.setdefault(match_key(product.sku), []).append(product)
+    existing, others = _catalog_products(plan.factory)
 
     plan.targets, plan.assignments = _assign(catalog, listed, existing, chosen or {})
     other = {a.key for a in plan.assignments}
@@ -214,6 +258,9 @@ def build_plan(rows: list[StagedRow], brand: str, chosen: dict[str, str] | None 
 
     for key, group in listed.items():
         item = _price_item(key, group, existing.get(key, []))
+        if item.action == NEW and (reason := _possible_duplicate(key, existing, others)):
+            item.action = SKIPPED
+            item.flags.append(reason)
         row_photos = [photo for row in sorted(group, key=lambda r: r.sold_out) for photo in row.photos]
         _plan_photos(item, photos.get(key) or row_photos, existing.get(key, []))
         plan.items.append(item)
@@ -227,7 +274,8 @@ def build_plan(rows: list[StagedRow], brand: str, chosen: dict[str, str] | None 
             plan.photos_without_price.append(catalog[key][0])
             continue
         product = matches[0]
-        item = Item(key, product.sku, [], product_id=product.pk, line=product.category, price=product.base_price)
+        code = product.sku or product.name
+        item = Item(key, code, [], product_id=product.pk, line=product.category, price=product.base_price)
         item.old_price = product.base_price
         _plan_photos(item, found, matches)
         item.action = UPDATE if item.photos else UNCHANGED
@@ -298,7 +346,7 @@ def _price_item(key: str, rows: list[StagedRow], matches: list[Product]) -> Item
 
 def _plan_update(item: Item, product: Product) -> None:
     item.product_id = product.pk
-    item.code = product.sku
+    item.code = product.sku or item.code
     item.old_price = product.base_price
     if product.status == Product.Status.DELETED:
         item.action, item.pause = SKIPPED, False
@@ -308,6 +356,13 @@ def _plan_update(item: Item, product: Product) -> None:
         item.flags.append("El precio no se actualiza.")
     elif item.price != product.base_price:
         item.changes.append("precio")
+    # Hand-typed values that differ only in case or separators are kept as they are.
+    if _same_colors(item.colors, product.colors):
+        item.colors = product.colors
+    if _curve_key(item.size_curve) == _curve_key(product.size_curve):
+        item.size_curve = product.size_curve
+    if not product.sku:
+        item.changes.append(f"código: {item.code}")
     if item.colors and item.colors != product.colors:
         item.changes.append(f"colores: {product.colors or '—'} → {item.colors}")
     if item.size_curve and item.size_curve != product.size_curve:
