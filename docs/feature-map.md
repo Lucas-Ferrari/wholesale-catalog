@@ -42,7 +42,9 @@ Test paths are relative to `tests/`.
 | Link list: search, expiry filter, copy URL button | `/admin/links/clientlink/` | none (URL value: `integration/test_link_admin.py`) |
 | Link actions: deactivate, reactivate | `/admin/links/clientlink/` | `integration/test_link_admin.py` |
 | Link add/edit: products, discounts 0–60, expiry, code and URL | `/admin/links/clientlink/add/`, `/admin/links/clientlink/<id>/change/` | `integration/test_link_admin.py`, `unit/test_models.py`, `unit/test_codes.py` |
-| Link row price preview (current price → final) | same forms | none |
+| Link row price preview (`precio de lista → con descuento`) | same forms | none |
+| Add all active products of brands / lines (`category`) with one discount, on save (snapshot) | same forms | `integration/test_link_bulk_add.py` |
+| Large links (400+ products): 50 rows per page | `/admin/links/clientlink/<id>/change/?items-page=N` | `integration/test_link_bulk_add.py` |
 
 ## Command line
 
