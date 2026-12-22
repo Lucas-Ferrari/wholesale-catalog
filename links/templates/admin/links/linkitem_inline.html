@@ -1,0 +1,12 @@
+{% include "admin/edit_inline/tabular.html" %}
+{# Unfold switches inline pages with htmx, which replaces the rows but not the management form, so the #}
+{# next save would fail. Load the whole page instead (specs/004-bulk-add-by-brand/plan.md). #}
+<script>
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("#{{ inline_admin_formset.formset.prefix }}-group .inline-pagination a[hx-get]");
+    if (!link) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.location.search = link.getAttribute("hx-get");
+  }, true);
+</script>
