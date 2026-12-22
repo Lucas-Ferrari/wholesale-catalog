@@ -1,7 +1,8 @@
 # Feature map
 
 The names to use for user-facing features, where they live, and which tests cover them.
-Behavior is defined in [`specs/001-wholesale-catalog-mvp/`](../specs/001-wholesale-catalog-mvp/spec.md).
+Behavior is defined in [`specs/001-wholesale-catalog-mvp/`](../specs/001-wholesale-catalog-mvp/spec.md); grouping by
+marca and línea in [`specs/005-grouped-client-view/`](../specs/005-grouped-client-view/spec.md).
 Add a row here when you add a feature. UI text is Spanish (Argentina).
 
 Test paths are relative to `tests/`.
@@ -11,10 +12,14 @@ Test paths are relative to `tests/`.
 | Feature | URL | Tests |
 |---|---|---|
 | Catalog page (active link, 200) | `/c/<client-name>-<code>/` | `integration/test_public_link.py`, `property/test_link_state_props.py` |
+| Line cards (two or more marca · línea groups; one group shows products directly) | same page | `integration/test_grouped_catalog.py` |
+| One group's products, with a way back | `?marca=<brand>&linea=<line>` | `integration/test_grouped_catalog.py` |
+| "Ver todo": all products under a heading per group | `?ver=todo` | `integration/test_grouped_catalog.py` |
+| Large links (400+ products: constant queries, gzip) | same pages | `integration/test_grouped_catalog.py` |
 | Discounted price (base struck through, final bigger, `-15%` badge) | same page | `integration/test_public_link.py`, `unit/test_pricing.py`, `property/test_pricing_props.py` |
 | es-AR price format (`$ 48.237,51`) and discount label | same page and admin | `unit/test_money_filter.py` |
 | Live prices (base price change shows on next request) | same page | `integration/test_public_link.py` |
-| "No disponible" products (paused/deleted), sorted last | same page | `integration/test_public_link.py`, `property/test_link_state_props.py` |
+| "No disponible" products (paused/deleted), sorted last in their group | same page | `integration/test_public_link.py`, `property/test_link_state_props.py` |
 | Optional product fields and images omitted when blank | same page | `integration/test_public_link.py` |
 | WhatsApp preview (Open Graph tags) | same page | `integration/test_public_link.py` |
 | Privacy headers (`no-store`, `noindex`, `no-referrer`) | all link page states | `integration/test_public_link.py` |
@@ -49,4 +54,4 @@ Test paths are relative to `tests/`.
 | Feature | Command | Tests |
 |---|---|---|
 | Create admin accounts | `manage.py createsuperuser` / `changepassword` | none (Django built-in) |
-| Demo data for manual and UI checks | `manage.py seed_demo [--reset]` | none; exercised by the `verify-ui` skill |
+| Demo data for manual and UI checks | `manage.py seed_demo [--reset]` | `integration/test_seed_demo.py`; exercised by the `verify-ui` skill |

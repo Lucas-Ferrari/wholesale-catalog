@@ -1,10 +1,13 @@
 """
-Demo data: 10 made-up shoes with drawn images and one client link that shows them.
+Demo data: made-up shoes with drawn images and two client links.
+
+"Cliente Demo" shows several brands and lines (line cards first). "Cliente Demo Una Línea" shows a
+single group, so its products appear directly.
 
     python manage.py seed_demo           # create (does nothing if demo data already exists)
     python manage.py seed_demo --reset   # soft-delete old demo products and links, then create
 
-Demo products use SKUs starting with "DEMO-" and the link is labeled "Cliente Demo", so they
+Demo products use SKUs starting with "DEMO-" and the links are labeled "Cliente Demo...", so they
 are easy to find and remove from the admin.
 """
 
@@ -22,11 +25,13 @@ from links.models import ClientLink, LinkItem
 
 DEMO_SKU_PREFIX = "DEMO-"
 DEMO_CLIENT = "Cliente Demo"
+DEMO_SINGLE_CLIENT = "Cliente Demo Una Línea"
+DEMO_SINGLE_GROUP = ("Andes Calzados", "Zapatillas")
 
 # name, brand, base price, discount %, category, colors, upper RGB, sole RGB
 SHOES = [
     ("Runner Pro", "Andes Calzados", "48237.50", "15", "Zapatillas", "Negro, Blanco", (32, 32, 36), (240, 240, 240)),
-    ("Urban Classic", "Andes Calzados", "39900.00", "10", "Zapatillas", "Blanco", (235, 235, 230), (60, 60, 60)),
+    ("Urban Classic", "Andes Calzados", "39900.00", "10", "Urbanas", "Blanco", (235, 235, 230), (60, 60, 60)),
     ("Trail Explorer", "Patagonia Steps", "61500.00", "12.5", "Outdoor", "Verde, Marrón", (70, 96, 60), (90, 60, 40)),
     ("Mocasín Recoleta", "Cuero Fino", "55800.00", "0", "Vestir", "Marrón", (120, 72, 40), (50, 35, 25)),
     ("Bota Bariloche", "Patagonia Steps", "89990.00", "20", "Botas", "Marrón oscuro", (80, 50, 30), (30, 30, 30)),
@@ -44,6 +49,11 @@ SHOES = [
     ("Skate Street", "Ruta 40", "35750.00", "0", "Zapatillas", "Rojo, Negro", (190, 40, 45), (245, 245, 245)),
     ("Running Kids", "Ruta 40", "28990.00", "18", "Infantil", "Celeste, Rosa", (110, 180, 230), (250, 250, 250)),
     ("Alpargata Clásica", "Costa Azul", "15200.00", "25", "Alpargatas", "Beige", (215, 195, 160), (160, 120, 70)),
+    ("Runner Light", "Andes Calzados", "42800.00", "12", "Zapatillas", "Azul", (50, 80, 150), (235, 235, 235)),
+    ("Urban Slip-On", "Andes Calzados", "34500.00", "0", "Urbanas", "Gris", (130, 132, 136), (245, 245, 245)),
+    ("Bota Andina", "Andes Calzados", "78400.00", "10", "Botas", "Negro", (40, 38, 36), (90, 70, 50)),
+    # No line: the group is titled with the brand alone.
+    ("Pantufla Abrigo", "Andes Calzados", "12900.00", "0", "", "Bordó", (120, 36, 52), (200, 180, 160)),
 ]
 
 SIZE_CURVES = ["35-40", "38-44", "39-45", "36-41", "27-34"]
@@ -77,7 +87,7 @@ def shoe_image(upper: tuple, sole: tuple, size: int = 1200) -> SimpleUploadedFil
 
 
 class Command(BaseCommand):
-    help = "Create 10 demo shoes and a client link that shows them."
+    help = "Create demo shoes and the client links that show them."
 
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Soft-delete existing demo data first.")
@@ -85,17 +95,18 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, reset: bool, **options):
         demo_products = Product.objects.filter(sku__startswith=DEMO_SKU_PREFIX).not_deleted()
+        demo_links = ClientLink.objects.filter(client_label__in=[DEMO_CLIENT, DEMO_SINGLE_CLIENT])
         if reset:
             demo_products.update(status=Product.Status.DELETED)
-            ClientLink.objects.filter(client_label=DEMO_CLIENT).update(is_active=False)
+            demo_links.update(is_active=False)
         elif demo_products.exists():
-            link = ClientLink.objects.filter(client_label=DEMO_CLIENT, is_active=True).first()
             self.stdout.write("Demo data already exists.")
-            if link:
-                self.stdout.write(f"Link: {settings.SITE_URL}{link.public_path}")
+            for link in demo_links.filter(is_active=True).order_by("client_label"):
+                self._write_link(link)
             return
 
         link = ClientLink.objects.create(client_label=DEMO_CLIENT)
+        single = ClientLink.objects.create(client_label=DEMO_SINGLE_CLIENT)
         for index, (name, brand, price, discount, category, colors, upper, sole) in enumerate(SHOES):
             product = Product.objects.create(
                 name=name,
@@ -110,6 +121,12 @@ class Command(BaseCommand):
             )
             ProductImage.objects.create(product=product, original=shoe_image(upper, sole), position=0)
             LinkItem.objects.create(link=link, product=product, discount_pct=Decimal(discount), position=index)
+            if (brand, category) == DEMO_SINGLE_GROUP:
+                LinkItem.objects.create(link=single, product=product, discount_pct=Decimal(discount), position=index)
 
-        self.stdout.write(self.style.SUCCESS(f"Created {len(SHOES)} demo products and 1 link."))
-        self.stdout.write(f"Link: {settings.SITE_URL}{link.public_path}")
+        self.stdout.write(self.style.SUCCESS(f"Created {len(SHOES)} demo products and 2 links."))
+        self._write_link(link)
+        self._write_link(single)
+
+    def _write_link(self, link: ClientLink) -> None:
+        self.stdout.write(f"{link.client_label}: {settings.SITE_URL}{link.public_path}")
