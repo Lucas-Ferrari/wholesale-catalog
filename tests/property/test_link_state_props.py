@@ -18,7 +18,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.django import TestCase
 
-from catalog.models import Product
+from catalog.models import Factory, Product
 from links.admin import StateFilter
 from links.codes import ALPHABET, CODE_LENGTH
 from links.models import ClientLink, LinkItem
@@ -67,7 +67,7 @@ class LinkAccessProperties(TestCase):
         for position, status in enumerate(product_statuses):
             product = Product.objects.create(
                 name=f"Modelo {position}",
-                brand="Fábrica",
+                factory=Factory.objects.get_or_create(name_key="fábrica", defaults={"name": "Fábrica"})[0],
                 base_price=Decimal("100.00"),
                 status=status,
             )

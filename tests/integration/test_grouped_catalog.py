@@ -37,13 +37,13 @@ def _href(path: str, brand: str, line: str) -> str:
 
 
 @pytest.fixture
-def link(make_product, make_link):
+def link(make_product, make_link, make_factory):
     """One brand with two lines, plus a brand without a line."""
     products = [
-        make_product(name="Urbana 1", brand="Sur", category="Urbanas"),
-        make_product(name="Bota 1", brand="Sur", category="Botas", status=Product.Status.PAUSED),
-        make_product(name="Bota 2", brand="Sur", category="Botas", base_price="1000.00"),
-        make_product(name="Suelta", brand="Álamo"),
+        make_product(name="Urbana 1", factory=make_factory("Sur"), category="Urbanas"),
+        make_product(name="Bota 1", factory=make_factory("Sur"), category="Botas", status=Product.Status.PAUSED),
+        make_product(name="Bota 2", factory=make_factory("Sur"), category="Botas", base_price="1000.00"),
+        make_product(name="Suelta", factory=make_factory("Álamo")),
     ]
     return make_link(items=[(product, "10") for product in products])
 
@@ -89,8 +89,12 @@ def test_view_all_has_one_heading_per_group(client, link):
     "query",
     ["", "?ver=todo", "?marca=Sur&linea=Urbanas", "?marca=Otra&linea=Nada", "?ver=%00&marca="],
 )
-def test_single_group_shows_products_directly(client, make_product, make_link, query):
-    link = make_link(items=[(make_product(name=name, brand="Sur", category="Urbanas"), "0") for name in ("Uno", "Dos")])
+def test_single_group_shows_products_directly(client, make_product, make_link, query, make_factory):
+    link = make_link(
+        items=[
+            (make_product(name=name, factory=make_factory("Sur"), category="Urbanas"), "0") for name in ("Uno", "Dos")
+        ]
+    )
     html = _get(client, link.public_path + query)
 
     assert _names(html) == ["Uno", "Dos"]
@@ -114,24 +118,24 @@ def test_single_group_shows_products_directly(client, make_product, make_link, q
 def test_unknown_group_values_show_the_cards(client, link, query):
     html = _get(client, link.public_path + query)
     assert len(_group_titles(html)) == 3
-    assert "<script" not in html
+    assert html.count("<script") == 2  # only the two theme scripts, nothing from the query
 
 
-def test_surrounding_spaces_do_not_split_a_group(client, make_product, make_link):
+def test_surrounding_spaces_do_not_split_a_group(client, make_product, make_link, make_factory):
     link = make_link(
         items=[
-            (make_product(name="Uno", brand="Sur", category="Botas"), "0"),
-            (make_product(name="Dos", brand="Sur ", category=" Botas"), "0"),
+            (make_product(name="Uno", factory=make_factory("Sur"), category="Botas"), "0"),
+            (make_product(name="Dos", factory=make_factory("Sur "), category=" Botas"), "0"),
         ]
     )
     assert _names(_get(client, link.public_path)) == ["Uno", "Dos"]
 
 
-def test_special_characters_in_names_survive_the_link(client, make_product, make_link):
+def test_special_characters_in_names_survive_the_link(client, make_product, make_link, make_factory):
     link = make_link(
         items=[
-            (make_product(name="Uno", brand="A&B", category="Niño + #1"), "0"),
-            (make_product(name="Dos", brand="Sur"), "0"),
+            (make_product(name="Uno", factory=make_factory("A&B"), category="Niño + #1"), "0"),
+            (make_product(name="Dos", factory=make_factory("Sur")), "0"),
         ]
     )
     cards = _get(client, link.public_path)
@@ -139,11 +143,11 @@ def test_special_characters_in_names_survive_the_link(client, make_product, make
     assert [_names(_get(client, href)) for href in hrefs] == [["Uno"], ["Dos"]]
 
 
-def test_group_with_nothing_available_goes_last_and_is_labeled(client, make_product, make_link):
+def test_group_with_nothing_available_goes_last_and_is_labeled(client, make_product, make_link, make_factory):
     link = make_link(
         items=[
-            (make_product(name="Vieja", brand="Alfa", status=Product.Status.DELETED), "0"),
-            (make_product(name="Nueva", brand="Beta"), "0"),
+            (make_product(name="Vieja", factory=make_factory("Alfa"), status=Product.Status.DELETED), "0"),
+            (make_product(name="Nueva", factory=make_factory("Beta")), "0"),
         ]
     )
     html = _get(client, link.public_path)
@@ -151,12 +155,16 @@ def test_group_with_nothing_available_goes_last_and_is_labeled(client, make_prod
     assert html.count("No disponible") == 1
 
 
-def test_group_cover_prefers_an_available_product(client, make_product, make_link, make_image_file, tmp_media):
-    paused = make_product(name="Pausada", brand="Sur", category="Botas", status=Product.Status.PAUSED)
-    active = make_product(name="Activa", brand="Sur", category="Botas")
+def test_group_cover_prefers_an_available_product(
+    client, make_product, make_link, make_image_file, tmp_media, make_factory
+):
+    paused = make_product(name="Pausada", factory=make_factory("Sur"), category="Botas", status=Product.Status.PAUSED)
+    active = make_product(name="Activa", factory=make_factory("Sur"), category="Botas")
     old = ProductImage.objects.create(product=paused, original=make_image_file(color=(1, 2, 3)))
     cover = ProductImage.objects.create(product=active, original=make_image_file(color=(200, 100, 0)))
-    link = make_link(items=[(paused, "0"), (active, "0"), (make_product(name="Otra", brand="Zeta"), "0")])
+    link = make_link(
+        items=[(paused, "0"), (active, "0"), (make_product(name="Otra", factory=make_factory("Zeta")), "0")]
+    )
 
     html = _get(client, link.public_path)
 
@@ -178,9 +186,9 @@ def test_every_mode_sends_private_headers_and_allows_head(client, link, query):
 
 
 @pytest.mark.parametrize("query", ["", "?ver=todo", "?marca=Marca&linea=L%C3%ADnea+0"])
-def test_large_link_uses_a_constant_number_of_queries(client, make_product, make_link, query):
+def test_large_link_uses_a_constant_number_of_queries(client, make_product, make_link, query, make_factory):
     def count(size: int) -> int:
-        items = [(make_product(brand="Marca", category=f"Línea {n % 8}"), "5") for n in range(size)]
+        items = [(make_product(factory=make_factory("Marca"), category=f"Línea {n % 8}"), "5") for n in range(size)]
         link = make_link(items=items)
         with CaptureQueriesContext(connection) as queries:
             _get(client, link.public_path + query)

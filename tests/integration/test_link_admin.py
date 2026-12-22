@@ -4,6 +4,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -187,3 +189,40 @@ def test_price_column_is_titled_list_price_to_discounted(admin_client, make_prod
     html = admin_client.get(reverse("admin:links_clientlink_change", args=[link.pk])).content.decode()
     assert "precio de lista → con descuento" in html.lower()
     assert "→ final" not in html.lower()
+
+
+# --- Factory in the product picker (US1; FR-207) ---------------------------------------------
+
+
+def test_product_autocomplete_matches_factory_name(admin_client, make_factory, make_product):
+    pampa = make_factory("Pampa")
+    make_product(name="Bota", factory=pampa)
+    make_product(name="Sandalia", factory=pampa, status=Product.Status.PAUSED)
+    make_product(name="Borrada", factory=pampa, status=Product.Status.DELETED)
+    make_product(name="Ajena", factory=make_factory("Calzados Sur"))
+
+    response = admin_client.get(
+        reverse("admin:autocomplete"),
+        {"app_label": "links", "model_name": "linkitem", "field_name": "product", "term": "pampa"},
+    )
+    assert response.status_code == 200
+    labels = sorted(result["text"] for result in response.json()["results"])
+    assert labels == ["Bota (Pampa)", "Sandalia (Pampa)"]
+
+
+def _change_page_queries(admin_client, link) -> int:
+    url = reverse("admin:links_clientlink_change", args=[link.pk])
+    admin_client.get(url)  # warm up session/caches
+    with CaptureQueriesContext(connection) as queries:
+        assert admin_client.get(url).status_code == 200
+    return len(queries)
+
+
+def test_link_change_page_query_count_does_not_grow_with_items(admin_client, make_factory, make_product, make_link):
+    def link_with(count: int):
+        products = [
+            make_product(name=f"Modelo {count}-{n}", factory=make_factory(f"Fábrica {count}-{n}")) for n in range(count)
+        ]
+        return make_link(items=[(product, "0") for product in products])
+
+    assert _change_page_queries(admin_client, link_with(6)) == _change_page_queries(admin_client, link_with(2))

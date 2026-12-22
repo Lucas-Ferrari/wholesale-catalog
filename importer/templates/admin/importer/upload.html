@@ -8,9 +8,9 @@
 <form method="post" enctype="multipart/form-data" class="imp-form">
   {% csrf_token %}
   {{ form.non_field_errors }}
-  <p>{{ form.brand.label_tag }} {{ form.brand }} {{ form.brand.errors }}</p>
+  <p>{{ form.factory.label_tag }} {{ form.factory }} {{ form.factory.help_text }} {{ form.factory.errors }}</p>
   {# Unfold's script writes the chosen file name into the first text input found three levels above a #}
-  {# file input. These wrappers and the hidden input keep it away from "brand". #}
+  {# file input. These wrappers and the hidden input keep it away from "factory". #}
   <div><div><div>
     <input type="text" hidden>
     <p>{{ form.pdfs.label_tag }} {{ form.pdfs }} {{ form.pdfs.help_text }} {{ form.pdfs.errors }}</p>

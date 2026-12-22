@@ -1,6 +1,11 @@
 {% load money %}
 <article class="card{% if not card.is_available %} card--unavailable{% endif %}">
+  {% if card.images %}
+  <button type="button" class="card__media card__open" popovertarget="detalle-{{ card.product.pk }}"
+          aria-label="Ver fotos de {{ card.product.name }}">
+  {% else %}
   <div class="card__media">
+  {% endif %}
     {% if card.cover and card.cover.rendition_480 %}
       <img class="card__image"
            src="{% url 'rendition' card.cover.rendition_480_filename %}"
@@ -14,30 +19,74 @@
     {% elif card.has_discount %}
       <span class="tag tag--accent">{{ card.discount_pct|discount_label }}</span>
     {% endif %}
-  </div>
+    {% if card.images|length > 1 %}<span class="card__count" aria-hidden="true">{{ card.images|length }} fotos</span>{% endif %}
+  {% if card.images %}</button>{% else %}</div>{% endif %}
 
   <div class="card__body">
-    <p class="card__brand">{{ card.product.brand }}</p>
+    <p class="card__brand">{{ card.factory_name }}</p>
     <{{ heading }} class="card__name">{{ card.product.name }}</{{ heading }}>
 
-    <div class="price">
-      <strong class="price__final">{{ card.final_price|ars }}</strong>
-      {% if card.has_discount %}
-        <s class="price__base">{{ card.product.base_price|ars }}</s>
-      {% endif %}
-    </div>
+    {% if card.is_available %}
+      <div class="price">
+        <strong class="price__final">{{ card.final_price|ars }}</strong>
+        {% if card.has_discount %}
+          <s class="price__base">{{ card.product.base_price|ars }}</s>
+        {% endif %}
+      </div>
+    {% endif %}
 
-    {% with product=card.product %}
-      {% if product.sku or product.size_curve or product.min_bundle_qty or product.colors or product.category %}
-        <dl class="specs">
-          {% if product.size_curve %}<div class="specs__row"><dt>Talles</dt><dd>{{ product.size_curve }}</dd></div>{% endif %}
-          {% if product.min_bundle_qty %}<div class="specs__row"><dt>Mínimo por pedido</dt><dd>{{ product.min_bundle_qty }}</dd></div>{% endif %}
-          {% if product.colors %}<div class="specs__row"><dt>Colores</dt><dd>{{ product.colors }}</dd></div>{% endif %}
-          {% if product.category %}<div class="specs__row"><dt>Categoría</dt><dd>{{ product.category }}</dd></div>{% endif %}
-          {% if product.sku %}<div class="specs__row"><dt>SKU</dt><dd class="specs__code">{{ product.sku }}</dd></div>{% endif %}
-        </dl>
-      {% endif %}
-      {% if product.description %}<p class="card__description">{{ product.description|linebreaksbr }}</p>{% endif %}
-    {% endwith %}
+    {% include "links/_product_info.html" with product=card.product %}
   </div>
 </article>
+
+{% if card.images %}
+  <div class="detail" id="detalle-{{ card.product.pk }}" popover aria-label="{{ card.product.name }}">
+    <button type="button" class="detail__close" popovertarget="detalle-{{ card.product.pk }}"
+            popovertargetaction="hide" aria-label="Cerrar">&times;</button>
+    <div class="detail__track">
+      {% for image in card.images %}
+        <img class="detail__image" id="foto-{{ card.product.pk }}-{{ forloop.counter }}"
+             src="{% url 'rendition' image.rendition_1200_filename %}"
+             alt="{{ card.product.name }}, foto {{ forloop.counter }} de {{ card.images|length }}"
+             width="1200" height="1200" loading="lazy" decoding="async">
+      {% endfor %}
+    </div>
+    {% if card.images|length > 1 %}
+      <nav class="detail__thumbs" aria-label="Fotos">
+        {% for image in card.images %}
+          <a class="detail__thumb" href="#foto-{{ card.product.pk }}-{{ forloop.counter }}">
+            <img src="{% url 'rendition' image.rendition_480_filename %}" alt="Foto {{ forloop.counter }}"
+                 width="64" height="64" loading="lazy" decoding="async">
+          </a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+    <div class="detail__body">
+      <p class="card__brand">{{ card.factory_name }}</p>
+      <h2 class="detail__name">{{ card.product.name }}</h2>
+      {% if card.is_available %}
+        <div class="price">
+          <strong class="price__final">{{ card.final_price|ars }}</strong>
+          {% if card.has_discount %}<s class="price__base">{{ card.product.base_price|ars }}</s>{% endif %}
+        </div>
+      {% else %}
+        <p class="detail__unavailable">No disponible</p>
+      {% endif %}
+      {% if card.color_options %}
+        <div class="colors" aria-label="Colores">
+          <span class="colors__label">Colores</span>
+          <div class="colors__list">
+            {% for name, photo in card.color_options %}
+              {% if photo %}
+                <a class="chip chip--link" href="#foto-{{ card.product.pk }}-{{ photo }}">{{ name }}</a>
+              {% else %}
+                <span class="chip">{{ name }}</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+      {% include "links/_product_info.html" with product=card.product hide_colors=True %}
+    </div>
+  </div>
+{% endif %}

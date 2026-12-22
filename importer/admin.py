@@ -44,7 +44,12 @@ class MultipleFileField(forms.FileField):
 
 
 class UploadForm(forms.Form):
-    brand = forms.CharField(label="Marca", max_length=120, initial="Gummi")
+    factory = forms.CharField(
+        label="Fábrica",
+        max_length=120,
+        initial="Gummi",
+        help_text="Si ya existe (no importan las mayúsculas) se usa esa; si no, se crea al confirmar.",
+    )
     pdfs = MultipleFileField(
         label="PDFs del proveedor",
         help_text="Listas de precios y fotocatálogos; podés elegir varios a la vez.",
@@ -87,7 +92,7 @@ class ImportBatchAdmin(ModelAdmin):
         if request.method == "POST" and form.is_valid():
             uploads = [(f.name, f.read()) for f in form.cleaned_data["pdfs"]]
             try:
-                batch = stage(uploads, form.cleaned_data["brand"].strip())
+                batch = stage(uploads, form.cleaned_data["factory"].strip())
             except ImportFileError as error:
                 form.add_error("pdfs", str(error))
             else:
@@ -128,6 +133,8 @@ class ImportBatchAdmin(ModelAdmin):
                 message = "Asignaciones guardadas. Revisá la vista previa y confirmá."
                 self.message_user(request, message, messages.INFO)
                 return HttpResponseRedirect(reverse("admin:importer_preview", args=[batch.pk]))
+            if plan_for(batch).factory is None and not request.user.has_perm("catalog.add_factory"):
+                raise PermissionDenied
             summary = apply_batch(batch, "pause" in request.POST, request.POST.get("fingerprint", ""))
         except StalePreview as error:
             self.message_user(request, str(error), messages.WARNING)
