@@ -79,9 +79,9 @@ admin, on purpose.
 
 Step-by-step deploy and the restore drill: `specs/001-wholesale-catalog-mvp/quickstart.md`.
 
-Feature 002 (factories) includes a data migration from the old product brand field: deploy it
-only through the backup-gated steps in
-`specs/002-fabricas-modo-oscuro/quickstart.md` § Deploy.
+Production already has feature 002's migrations (`catalog` 0002-0005) applied: never edit or renumber
+them. Verify a database backup before deploying any new migration
+(`specs/002-fabricas-modo-oscuro/quickstart.md` § Deploy).
 
 ## Backups and restore
 

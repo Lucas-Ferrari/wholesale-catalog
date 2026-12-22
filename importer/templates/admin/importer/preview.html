@@ -84,7 +84,7 @@
 
 <h2 id="missing">Productos de estas líneas que no figuran ({{ plan.missing|length }})</h2>
 <p>Solo se informan; no se modifican.</p>
-<p>{% for product in plan.missing %}{{ product.sku }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguno.{% endfor %}</p>
+<p>{% for product in plan.missing %}{{ product.sku|default:product.name }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguno.{% endfor %}</p>
 
 <form method="post" class="box" id="imp-confirm">
   {% csrf_token %}
