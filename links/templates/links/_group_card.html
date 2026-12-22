@@ -1,0 +1,16 @@
+<a class="group-card card{% if not group.is_available %} card--unavailable{% endif %}" href="{{ link.public_path }}?{{ group.query }}">
+  <div class="card__media">
+    {% if group.cover %}
+      <img class="card__image"
+           src="{% url 'rendition' group.cover.rendition_480_filename %}"
+           alt="" width="480" height="480" loading="lazy" decoding="async">
+    {% else %}
+      <span class="card__placeholder" aria-hidden="true">{{ group.title|first|upper }}</span>
+    {% endif %}
+    {% if not group.is_available %}<span class="tag tag--muted">No disponible</span>{% endif %}
+  </div>
+  <div class="card__body">
+    <h2 class="group-card__title">{{ group.title }}</h2>
+    <p class="group-card__count">{{ group.cards|length }} producto{{ group.cards|length|pluralize }}</p>
+  </div>
+</a>

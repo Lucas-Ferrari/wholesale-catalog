@@ -1,13 +1,15 @@
 """
 Deterministic checks of the public link page against a RUNNING server (stdlib only).
 
-    python3 .claude/skills/verify-ui/check_public_page.py URL [--gone URL]
+    python3 .claude/skills/verify-ui/check_public_page.py URL [--single URL] [--gone URL]
 
-URL is the demo link printed by `manage.py seed_demo`. --gone is a deactivated link (optional).
+URL is the "Cliente Demo" link printed by `manage.py seed_demo` (several groups). --single is the
+"Cliente Demo Una Línea" link. --gone is a deactivated link (optional).
 Prints one PASS/FAIL line per check and exits 1 if anything failed.
 """
 
 import argparse
+import html as html_lib
 import re
 import sys
 import urllib.error
@@ -61,9 +63,54 @@ def check_no_javascript(label: str, html: str) -> None:
     )
 
 
+def check_prices(label: str, html: str) -> list[str]:
+    prices = [p.strip() for p in re.findall(r'class="price__(?:final|base)">([^<]*)<', html)]
+    bad = [p for p in prices if not PRICE.fullmatch(p)]
+    check(
+        bool(prices) and not bad,
+        f"{label}: {len(prices)} prices in server HTML, all es-AR (bad: {bad[:3]})",
+        "Format prices with the `ars` filter (catalog/templatetags/money.py).",
+    )
+    return prices
+
+
+def fetch_page(label: str, url: str) -> str:
+    status, headers, html = fetch(url)
+    check(status == 200, f"{label}: status 200 (got {status})", "Run seed_demo --reset, check the server log.")
+    check_headers(label, headers)
+    check_no_javascript(label, html)
+    return html
+
+
+def check_groups(url: str, index: str) -> None:
+    """The card screen, "Ver todo" and one group (specs/005-grouped-client-view)."""
+    groups = re.findall(r'<a class="group-card[^"]*" href="([^"]+)"', index)
+    check(len(groups) >= 2, f"card screen: {len(groups)} group cards", "See links/views.py (_groups).")
+    check("price__" not in index, "card screen: no product prices", "Cards show title, count and cover only.")
+    check("?ver=todo" in index, 'card screen: offers "Ver todo"', "Restore it in link_detail.html.")
+
+    everything = fetch_page("ver todo", f"{url}?ver=todo")
+    headings = everything.count('class="group__title"')
+    check(headings == len(groups), f"ver todo: one heading per group ({headings})", "See link_detail.html.")
+    prices = check_prices("ver todo", everything)
+    for expected in KNOWN_PRICES:
+        check(
+            expected in prices,
+            f"ver todo: shows {expected}",
+            "If demo data was edited, run seed_demo --reset; otherwise fix catalog/pricing.py.",
+        )
+
+    if groups:
+        group = fetch_page("one group", urljoin(url, html_lib.unescape(groups[0])))
+        shown = len(check_prices("one group", group))
+        check(0 < shown < len(prices), "one group: only that group's products", "See links/views.py.")
+        check('class="back-link"' in group, "one group: has a way back", "Restore header_nav.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
+    parser.add_argument("--single", help="a link whose products form one group")
     parser.add_argument("--gone", help="a deactivated or expired link URL")
     args = parser.parse_args()
     parts = urlsplit(args.url)
@@ -77,19 +124,12 @@ def main() -> None:
     check('name="robots" content="noindex' in html, "active link: noindex meta", "Restore it in base_public.html.")
     check("/admin" not in html, "active link: no admin URL", "Remove the admin link (constitution III).")
 
-    prices = [p.strip() for p in re.findall(r'class="price__(?:final|base)">([^<]*)<', html)]
-    bad = [p for p in prices if not PRICE.fullmatch(p)]
-    check(
-        bool(prices) and not bad,
-        f"active link: {len(prices)} prices in server HTML, all es-AR (bad: {bad[:3]})",
-        "Format prices with the `ars` filter (catalog/templatetags/money.py).",
-    )
-    for expected in KNOWN_PRICES:
-        check(
-            expected in prices,
-            f"active link: shows {expected}",
-            "If demo data was edited, run seed_demo --reset; otherwise fix catalog/pricing.py.",
-        )
+    check_groups(args.url, html)
+
+    if args.single:
+        single = fetch_page("single group", args.single)
+        check('class="group-card' not in single, "single group: no card screen", "See links/views.py.")
+        check_prices("single group", single)
 
     css = re.search(r'<link rel="stylesheet" href="([^"]+)"', html)
     css_status = fetch(urljoin(base, css.group(1)))[0] if css else None

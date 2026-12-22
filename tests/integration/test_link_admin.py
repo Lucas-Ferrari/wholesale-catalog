@@ -179,3 +179,11 @@ def test_state_filter(admin_client, make_product, make_link):
     for value, expected in (("active", active), ("expired", expired), ("deactivated", off)):
         response = admin_client.get(CHANGELIST, {"estado": value})
         assert list(response.context["cl"].queryset) == [expected]
+
+
+def test_price_column_is_titled_list_price_to_discounted(admin_client, make_product, make_link):
+    """The list price is the base price; what a client pays has other variables, so no "final" wording."""
+    link = make_link(items=[(make_product(), "10")])
+    html = admin_client.get(reverse("admin:links_clientlink_change", args=[link.pk])).content.decode()
+    assert "precio de lista → con descuento" in html.lower()
+    assert "→ final" not in html.lower()
