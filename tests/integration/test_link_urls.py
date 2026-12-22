@@ -55,3 +55,11 @@ def test_redirect_to_unavailable_link_then_410(client, link):
     response = client.get(f"/c/{link.code}/", follow=True)
     assert response.redirect_chain[0][1] == 301
     assert response.status_code == 410
+
+
+@pytest.mark.parametrize("name", ["", "otro-nombre-"])
+def test_redirect_keeps_the_query_string(client, link, name):
+    query = "?marca=F%C3%A1brica+Sur&linea=Ni%C3%B1o"
+    response = client.get(f"/c/{name}{link.code}/{query}")
+    assert response.status_code == 301
+    assert response["Location"] == link.public_path + query

@@ -50,10 +50,16 @@ body {
   border-bottom: 1px solid var(--color-border);
 }
 
-.site-header__name {
-  display: block;
+.site-header__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   max-width: 1200px;
   margin: 0 auto;
+}
+
+.site-header__name {
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -208,6 +214,74 @@ body {
   line-height: 1.25;
 }
 
+/* --- Groups (specs/005): line cards, "Ver todo", headings --- */
+
+/* The negative margin keeps the header height while the tap target stays 44px. */
+.back-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -11px;
+  padding-inline: 8px;
+  color: var(--color-accent);
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.view-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  margin-bottom: 12px;
+  padding: 0 16px;
+  background: var(--color-text);
+  color: #fff;
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.group-card {
+  color: inherit;
+  text-decoration: none;
+}
+
+.group-card__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.group-card__count {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+a:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.group + .group {
+  margin-top: 28px;
+}
+
+.group__title {
+  margin: 0 4px 10px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--color-text);
+  overflow-wrap: anywhere;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
 /* --- Prices (FR-011): larger final price, struck-through base price --- */
 
 .price {
@@ -304,6 +378,7 @@ body {
   opacity: 0.5;
 }
 
+.card--unavailable .group-card__title,
 .card--unavailable .card__name,
 .card--unavailable .price__final {
   color: var(--color-faint);

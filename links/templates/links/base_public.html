@@ -11,7 +11,10 @@
 </head>
 <body>
   <header class="site-header">
-    <span class="site-header__name">{{ site_name }}</span>
+    <div class="site-header__inner">
+      <span class="site-header__name">{{ site_name }}</span>
+      {% block header_nav %}{% endblock %}
+    </div>
   </header>
   <main class="page">
     {% block content %}{% endblock %}

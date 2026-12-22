@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import connection
@@ -19,6 +20,8 @@ from django.http import (
 )
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.text import slugify
+from django.views.decorators.gzip import gzip_page
 
 from catalog.models import Product, ProductImage
 from catalog.pricing import final_price
@@ -49,6 +52,32 @@ class Card:
         return self.product.is_available
 
 
+@dataclass(frozen=True)
+class Group:
+    """The products of one link that share marca and línea (`Product.category`)."""
+
+    brand: str
+    line: str
+    cards: list[Card]
+
+    @property
+    def title(self) -> str:
+        return f"{self.brand} · {self.line}" if self.line else self.brand
+
+    @property
+    def query(self) -> str:
+        return urlencode({"marca": self.brand, "linea": self.line})
+
+    @property
+    def is_available(self) -> bool:
+        return any(card.is_available for card in self.cards)
+
+    @property
+    def cover(self) -> ProductImage | None:
+        """First image in display order, so an available product's photo wins."""
+        return next((card.cover for card in self.cards if card.cover and card.cover.rendition_480), None)
+
+
 def _page(request: HttpRequest, template: str, context: dict | None = None, status: int = 200) -> HttpResponse:
     context = {"site_name": settings.SITE_NAME, **(context or {})}
     return render(request, template, context, status=status)
@@ -72,11 +101,30 @@ def _cards(link: ClientLink) -> list[Card]:
     return sorted(cards, key=lambda card: (not card.is_available, card.position))
 
 
+def _groups(cards: list[Card]) -> list[Group]:
+    """Split into (marca, línea) groups, keeping the card order inside each (specs/005 FR-502, FR-503)."""
+    by_key: dict[tuple[str, str], list[Card]] = {}
+    for card in cards:
+        key = (card.product.brand.strip(), card.product.category.strip())
+        by_key.setdefault(key, []).append(card)
+    groups = [Group(brand, line, members) for (brand, line), members in by_key.items()]
+    # Alphabetical ignoring case and accents; groups with nothing available go last.
+    return sorted(groups, key=lambda g: (not g.is_available, slugify(g.brand), g.brand, slugify(g.line), g.line))
+
+
+def _selected_group(request: HttpRequest, groups: list[Group]) -> Group | None:
+    wanted = (request.GET.get("marca", "").strip(), request.GET.get("linea", "").strip())
+    if "linea" not in request.GET:
+        return None
+    return next((group for group in groups if (group.brand, group.line) == wanted), None)
+
+
 def _absolute(path: str) -> str:
     return f"{settings.SITE_URL}{path}"
 
 
 @public_response
+@gzip_page  # links can hold hundreds of products (specs/005 FR-508)
 def link_detail(request: HttpRequest, code: str, name: str | None = None) -> HttpResponse:
     link = ClientLink.objects.filter(code=code).first()
 
@@ -91,7 +139,8 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
         return _page(request, "links/link_not_found.html", status=404)
 
     if request.path != link.public_path:
-        return HttpResponsePermanentRedirect(link.public_path)
+        query = request.META.get("QUERY_STRING", "")
+        return HttpResponsePermanentRedirect(f"{link.public_path}?{query}" if query else link.public_path)
 
     if link.state != ClientLink.State.ACTIVE:
         return _page(request, "links/link_unavailable.html", status=410)
@@ -103,10 +152,31 @@ def link_detail(request: HttpRequest, code: str, name: str | None = None) -> Htt
         if og_cover and og_cover.rendition_1200
         else ""
     )
+
+    # Which of the three pages (specs/005 plan.md): one group or less is always the plain product list.
+    groups = _groups(cards)
+    mode, group = "products", None
+    if len(groups) > 1:
+        if request.GET.get("ver") == "todo":
+            mode = "all"
+        elif group := _selected_group(request, groups):
+            mode = "group"
+        else:
+            mode = "index"
+
     return _page(
         request,
         "links/link_detail.html",
-        {"link": link, "cards": cards, "og_image": og_image, "og_url": _absolute(link.public_path)},
+        {
+            "link": link,
+            "mode": mode,
+            "group": group,
+            "groups": groups,
+            "cards": group.cards if group else cards,
+            "total": len(cards),
+            "og_image": og_image,
+            "og_url": _absolute(link.public_path),
+        },
     )
 
 
