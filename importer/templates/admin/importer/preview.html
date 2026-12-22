@@ -37,17 +37,26 @@
   <a href="#pause">{{ plan.to_pause|length }} a pausar</a>
   <a href="#flags">{{ plan.flagged|length }} con observaciones</a>
   <a href="#nophoto">{{ plan.without_photo|length }} sin foto</a>
-  <a href="#noprice">{{ plan.photos_without_price|length }} fotos sin precio</a>
+  <a href="#codes">{{ plan.assigned|length }} códigos de fotos asignados</a>
+  <a href="#codes">{{ plan.photos_without_price|length }} fotos sin precio</a>
   <a href="#missing">{{ plan.missing|length }} no figuran</a>
 </div>
 
-<form method="get" class="box">
-  <strong>¿Qué precio se guarda como precio base?</strong>
-  {% for value, label in basis_choices %}
-  <div><label><input type="radio" name="basis" value="{{ value }}" {% if value == basis %}checked{% endif %}> {{ label }}</label></div>
-  {% endfor %}
-  <button type="submit">Recalcular vista previa</button>
-</form>
+{% if plan.assignments %}<h2 id="codes">Códigos del fotocatálogo escritos distinto ({{ plan.assignments|length }})</h2>
+<p>Las fotos van al producto elegido, que conserva el código de la lista. Revisá cada asignación.</p>
+<div class="wrap"><table>
+  <tr><th>Foto</th><th>Código en el fotocatálogo</th><th>Producto</th><th>Asignación</th></tr>
+  {% for a in plan.assignments %}<tr>
+    <td>{% if a.cover %}<img src="{% url 'admin:importer_photo' batch.pk a.cover %}" alt="" loading="lazy"> ×{{ a.photos|length }}{% else %}—{% endif %}</td>
+    <td>{{ a.code }}</td>
+    <td><select name="assign-{{ a.key }}" form="imp-confirm" aria-label="Producto para {{ a.code }}">
+      <option value="">— sin asignar —</option>
+      {% for key, code in plan.targets %}<option value="{{ key }}" {% if key == a.target %}selected{% endif %}>{{ code }}</option>{% endfor %}
+    </select></td>
+    <td>{% if a.manual %}elegida a mano{% elif a.target %}automática{% else %}<span class="flag">sin asignar: no se cargan estas fotos</span>{% endif %}{% if a.note %}<div class="flag">{{ a.note }}</div>{% endif %}</td>
+  </tr>{% endfor %}
+</table></div>
+<p><button type="submit" name="save_codes" form="imp-confirm">Guardar asignaciones</button></p>{% endif %}
 
 {% if plan.flagged %}<h2 id="flags" class="flag">Observaciones para revisar ({{ plan.flagged|length }})</h2>
 {% include "admin/importer/table.html" with items=plan.flagged %}{% endif %}
@@ -77,11 +86,10 @@
 <p>Solo se informan; no se modifican.</p>
 <p>{% for product in plan.missing %}{{ product.sku }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguno.{% endfor %}</p>
 
-<form method="post" class="box">
+<form method="post" class="box" id="imp-confirm">
   {% csrf_token %}
-  <input type="hidden" name="basis" value="{{ basis }}">
   <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}">
-  <p>Precio base: <strong>{% for value, label in basis_choices %}{% if value == basis %}{{ label }}{% endif %}{% endfor %}</strong></p>
+  <p>El precio base de cada producto es el precio de lista (columna PRECIO).</p>
   <label><input type="checkbox" name="pause" checked> Pausar los productos agotados</label>
   <p><button type="submit" name="confirm" class="primary">Confirmar e importar</button>
   <button type="submit" name="discard">Descartar</button></p>

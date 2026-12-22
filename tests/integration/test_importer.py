@@ -10,7 +10,6 @@ from django.urls import reverse
 from catalog.models import Product
 from importer import service
 from importer.models import ImportBatch
-from importer.planning import FINAL, LIST
 from tests.support.supplier_pdfs import Row, photo_catalog_pdf, price_list_pdf
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("tmp_media")]
@@ -22,10 +21,12 @@ def price_list(*rows: Row) -> tuple[str, bytes]:
     return "lista.pdf", price_list_pdf([(LINE, rows)])
 
 
-def run(*uploads, basis=LIST, pause=True):
+def run(*uploads, pause=True, chosen=None):
     batch = service.stage(list(uploads), "Gummi")
-    plan = service.plan_for(batch, basis)
-    summary = service.apply_batch(batch, basis, pause, plan.fingerprint())
+    if chosen:
+        service.assign_codes(batch, chosen)
+    plan = service.plan_for(batch)
+    summary = service.apply_batch(batch, pause, plan.fingerprint())
     return plan, summary
 
 
@@ -45,9 +46,65 @@ def test_one_product_per_code_with_merged_colors_and_photos():
     assert product.images.count() == 3
 
 
-def test_final_price_can_be_chosen_as_base_price():
-    run(price_list(Row("QA1")), basis=FINAL)
-    assert Product.objects.get().base_price == Decimal("8000.00")
+def test_colors_discounted_differently_are_not_a_conflict():
+    plan, _ = run(price_list(Row("QA1", "NEGRO"), Row("QA1", "ROJO", discount="50%", final="$ 5.000")))
+    assert not plan.flagged
+    assert plan.new[0].color_discounts == [("NEGRO", Decimal(20)), ("ROJO", Decimal(50))]
+    assert Product.objects.get().base_price == Decimal("10000.00")
+
+
+def assigned(plan):
+    return [(a.code, a.target, a.manual) for a in plan.assignments]
+
+
+def test_photo_code_with_an_extra_suffix_or_digit_goes_to_the_list_code():
+    fotos = ("fotos.pdf", photo_catalog_pdf([("ZAP MH QA-01XY", 2), ("ZAP MH QB-211", 1), ("ZAP QC-110", 1)]))
+    lista = price_list(Row("ZAP QA01"), Row("ZAP QB21"), Row("ZAP QC11"), Row("ZAP QC112"))
+    plan, _ = run(lista, fotos)
+
+    assert assigned(plan) == [
+        ("ZAP MH QA-01XY", "QA01", False),
+        ("ZAP MH QB-211", "QB21", False),
+        ("ZAP QC-110", "", False),  # QC110 can be a sibling of QC11 and QC112
+    ]
+    assert Product.objects.get(sku="ZAP QA01").images.count() == 2
+    assert not Product.objects.filter(sku__contains="XY").exists()
+
+
+@pytest.mark.parametrize(("choice", "images"), [("QA2", (1, 2)), ("", (1, 1))])
+def test_admin_choice_replaces_the_automatic_assignment(choice, images):
+    fotos = ("fotos.pdf", photo_catalog_pdf([("ZAP QA1XY", 2)]))
+    plan, _ = run(price_list(Row("QA1"), Row("QA2")), fotos, chosen={"QA1XY": choice})
+    assert assigned(plan) == [("ZAP QA1XY", choice, True)]
+    # Without the catalog, each product keeps its one photo from the list.
+    assert tuple(Product.objects.get(sku=sku).images.count() for sku in ("QA1", "QA2")) == images
+
+
+def test_admin_reviews_assignments_before_they_are_applied(admin_client):
+    fotos = ("fotos.pdf", photo_catalog_pdf([("ZAP NADA-7", 1)]))
+    upload_via_admin(admin_client, price_list(Row("QA1")), fotos)
+    preview = reverse("admin:importer_preview", args=[ImportBatch.objects.get().pk])
+    page = admin_client.get(preview)
+    assert 'name="assign-NADA7"' in page.content.decode()
+
+    # Confirming with a choice that was never previewed saves it and shows the preview again.
+    data = {"confirm": "", "assign-NADA7": "QA1", "fingerprint": page.context["plan"].fingerprint()}
+    assert admin_client.post(preview, data).headers["Location"] == preview
+    assert not Product.objects.exists()
+    plan = admin_client.get(preview).context["plan"]
+    assert (assigned(plan), plan.new[0].photo_codes) == ([("ZAP NADA-7", "QA1", True)], ["ZAP NADA-7"])
+
+    admin_client.post(preview, data | {"fingerprint": plan.fingerprint()})
+    assert Product.objects.get().images.count() == 1
+
+
+def test_no_importer_screen_says_final(admin_client):
+    upload_via_admin(admin_client, price_list(Row("QA1", final="$ 9.000")))
+    preview = reverse("admin:importer_preview", args=[ImportBatch.objects.get().pk])
+    for url in (preview, reverse("admin:importer_importbatch_add")):
+        content = admin_client.get(url).content.decode()
+        main = content[content.index('id="content') :]
+        assert "final" not in main.lower()
 
 
 def test_reimport_changes_nothing_and_a_new_list_updates_the_price():
@@ -154,14 +211,14 @@ def test_admin_upload_preview_confirm(admin_client):
     page = admin_client.get(preview)
     content = page.content.decode()
     assert "$ 10.000,00" in content
-    assert "$ 8.000,00" in content
+    assert "$ 8.000,00" not in content
     assert not Product.objects.exists(), "the preview must not write"
 
     item = page.context["plan"].new[0]
     photo = admin_client.get(reverse("admin:importer_photo", args=[batch.pk, item.cover]))
     assert photo.headers["Content-Type"] == "image/jpeg"
 
-    data = {"basis": "list", "pause": "on", "confirm": "", "fingerprint": page.context["plan"].fingerprint()}
+    data = {"pause": "on", "confirm": "", "fingerprint": page.context["plan"].fingerprint()}
     response = admin_client.post(preview, data)
     assert response.headers["Location"] == reverse("admin:catalog_product_changelist")
     assert Product.objects.count() == 2
@@ -180,7 +237,7 @@ def test_confirming_a_stale_preview_shows_it_again(admin_client, make_product):
     fingerprint = admin_client.get(preview).context["plan"].fingerprint()
     make_product(sku="QA1", brand="Gummi", base_price="1")
 
-    response = admin_client.post(preview, {"basis": "list", "confirm": "", "fingerprint": fingerprint})
+    response = admin_client.post(preview, {"confirm": "", "fingerprint": fingerprint})
 
     assert response.status_code == 200
     assert Product.objects.get().base_price == Decimal("1.00")

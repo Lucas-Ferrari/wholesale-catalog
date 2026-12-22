@@ -15,8 +15,10 @@ products; known codes get their new price. Nothing changes before confirmation.
    available colors merged.
 2. Given the same list again, then no product is duplicated and the preview shows no changes.
 3. Given a new list with another price, then the preview shows old and new price, and confirming updates it.
-4. Given the same code with different prices or size curves in two rows, then it is flagged and the
+4. Given the same code with different list prices or size curves in two rows, then it is flagged and the
    conflicting value is not applied.
+5. Given colors of one code with different discounts (e.g. a clearance color), then nothing is flagged and the
+   preview shows each color's discount.
 
 ### US2 (P2): Photos
 Photos come from the photo catalogs, or from the list rows when no catalog photo matches, attached by code.
@@ -34,9 +36,18 @@ mentions are reported and left untouched.
 - **FR-003** Brand is `Product.brand` (form field, default "Gummi"). Line is `Product.category`, from the table
   title. Code is `Product.sku` (and the name of a new product). One product per code.
 - **FR-004** Codes match across files and imports ignoring case, spaces, punctuation and a leading "ZAP"/"MH".
-- **FR-005** The preview shows list price, discount and final price. The administrator chooses which becomes
-  the base price; default is the list price.
-- **FR-006** Rows where final ≠ list × (1 − discount), to the peso, are flagged.
+- **FR-004a** The list's spelling of a code is canonical. A photo catalog code that matches no code is assigned
+  automatically only when exactly one list code fits it, that code has no catalog page of its own and no other
+  photo code claims it. "Fits" means either (a) the list code, ending in a digit, plus up to three letters, when
+  no list code is that code plus other letters; or (b) the list code with one digit repeated, giving a number
+  longer than any in that code's family. Numbers that merely differ never match.
+- **FR-004b** The preview shows every such photo code with its assignment. The administrator can change it,
+  remove it or assign an unmatched code by hand. A choice not yet shown in a preview is never applied: the
+  preview is shown again first.
+- **FR-005** The base price is the list price (column PRECIO). The preview shows it with the discount of each
+  color. The supplier's discounted amount is not shown, and importer screens never use the word "final".
+  What each client pays is decided outside the importer.
+- **FR-006** Rows whose discounted amount ≠ list × (1 − discount), to the peso, are flagged.
 - **FR-007** Unreadable rows are reported, never silently dropped.
 - **FR-008** AGOTADO proposes pausing (a checkbox at confirmation, on by default). Sold-out colors are left out
   of `colors` while other colors remain.
@@ -47,7 +58,8 @@ mentions are reported and left untouched.
 
 ## Out of scope
 
-AI extraction (see research.md), scanned PDFs, matching a photo to a specific color, stock quantities.
+AI extraction (see research.md), scanned PDFs, matching a photo to a specific color, stock quantities,
+per-color discounts in the catalog or in client links (to be decided with the user).
 
 ## Success criteria
 

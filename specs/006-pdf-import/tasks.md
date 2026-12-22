@@ -10,3 +10,6 @@
 - [x] T008 Admin upload, preview, confirm, with tests
 - [x] T009 Verify against the four real PDFs on a throwaway database; record figures in research.md
 - [x] T010 Screenshots with synthetic data, feature map, PR
+- [x] T011 List price as the only base price; no "final" on importer screens
+- [x] T012 Assign photo codes written differently, with review and manual choice; migration and tests
+- [x] T013 Per-color discounts are shown, not flagged

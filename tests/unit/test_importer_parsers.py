@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from importer.codes import match_key
+from importer.codes import match_key, suggest_matches
 from importer.parsers import ImportFileError, parse_pdf
 from importer.parsers.price_list import join_wrapped, parse_amount, parse_discount
 from importer.staging import PHOTO_CATALOG, PRICE_LIST, StagedRow
@@ -112,3 +112,26 @@ def test_staged_row_round_trips_through_json():
     row = StagedRow(kind=PRICE_LIST, source="a.pdf", page=1, code="QA1", list_price=Decimal("10.50"))
     assert row.to_json()["list_price"] == "10.50"
     assert StagedRow.from_json(row.to_json()) == row
+
+
+@pytest.mark.parametrize(
+    ("written", "codes", "expected"),
+    [
+        ("QA01XY", ["QA01"], "QA01"),  # extra suffix
+        ("QB211", ["QB21", "QB09"], "QB21"),  # extra digit
+        ("QB110", ["QB11"], None),  # another number
+        ("QB12", ["QB1"], None),  # another number
+        ("QB11", ["QB1"], None),  # one-digit models: 11 is a number of its own
+        ("QB211", ["QB21", "QB305"], None),  # the family does use three digits
+        ("QA01H", ["QA01", "QA01T"], None),  # letters tell these models apart
+        ("QA012", ["QA01"], None),
+        ("QA01LEATHER", ["QA01"], None),
+    ],
+)
+def test_suggest_matches(written, codes, expected):
+    assert suggest_matches([written], set(codes), set(codes)) == ({written: expected} if expected else {})
+
+
+def test_suggest_matches_needs_a_free_code_claimed_once():
+    assert suggest_matches(["QA01XY"], {"QA01"}, set()) == {}
+    assert suggest_matches(["QA01XY", "QA01Z"], {"QA01"}, {"QA01"}) == {}

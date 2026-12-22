@@ -1,4 +1,4 @@
 <div class="wrap"><table>
-  <tr><th>Foto</th><th>Código</th><th>Línea</th><th>Colores</th><th>Curva</th><th class="num">Precio de lista</th><th class="num">Dto.</th><th class="num">Precio final</th><th class="num">Base actual</th><th class="num">Base nuevo</th><th>Cambios y observaciones</th></tr>
-  {% for item in items %}{% include "admin/importer/row.html" %}{% empty %}<tr><td colspan="11">Ninguno.</td></tr>{% endfor %}
+  <tr><th>Foto</th><th>Código</th><th>Línea</th><th>Colores</th><th>Curva</th><th class="num">Precio de lista</th><th class="num">Dto.</th><th class="num">Base actual</th><th class="num">Base nuevo</th><th>Cambios y observaciones</th></tr>
+  {% for item in items %}{% include "admin/importer/row.html" %}{% empty %}<tr><td colspan="10">Ninguno.</td></tr>{% endfor %}
 </table></div>

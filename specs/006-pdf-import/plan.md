@@ -27,7 +27,7 @@ importer/
   staging.py        StagedRow: the one structure every parser returns
   parsers/          base.py (Parser protocol, parse_pdf), price_list.py, photo_catalog.py
   pdfimages.py      placed images of a page, with transparency and orientation
-  codes.py          match key for codes
+  codes.py          match key for codes; which list code an odd photo code means
   planning.py       staged rows + current catalog -> plan (read only)
   service.py        stage(uploads), apply(batch), discard(batch)
   models.py         ImportBatch (rows and warnings as JSON, status)
@@ -38,6 +38,8 @@ importer/
   of the supplier's file, never queried field by field. Amounts are decimal strings; the currency is the
   batch's (`ARS`). Photos are written under `MEDIA_ROOT/imports/<batch>/` and removed on apply or discard.
   The PDFs themselves are not kept.
+- **Photo code choices** made in the preview are stored in `ImportBatch.assignments` and are part of the plan
+  fingerprint.
 - **Planning** is recomputed for the preview and again at confirmation; a fingerprint of the plan detects a
   catalog that changed in between (FR-012).
 - **Guardrails**: `importer` joins the money and stored-price architecture tests and the import-linter roots.

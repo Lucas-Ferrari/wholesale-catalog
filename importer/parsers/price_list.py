@@ -139,7 +139,7 @@ class PriceListParser:
             expected = final_price(row.list_price, row.discount_pct)
             # Lists print whole pesos, so compare at that precision.
             if expected.quantize(UNIT, "ROUND_HALF_UP") != row.final_amount.quantize(UNIT, "ROUND_HALF_UP"):
-                row.problems.append("El precio final no coincide con precio menos descuento.")
+                row.problems.append("El importe con descuento no coincide con el precio menos el descuento.")
         return row
 
     def _attach_photos(self, row: StagedRow, box: tuple, images: list, result: ParseResult) -> None:

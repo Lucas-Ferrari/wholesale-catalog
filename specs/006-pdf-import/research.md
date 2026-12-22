@@ -91,14 +91,15 @@ together.
 | Photo catalog A (55 pages) | 50 model pages of 50 | The other 5 pages are covers and dividers; every model page yields photos |
 | Photo catalog B (53 pages) | 45 model pages of 45 | The other 8 pages are covers and dividers; every model page yields photos |
 
-- **Prices**: no row is unreadable, and every row satisfies final = list × (1 − discount). A random sample of
-  40 rows was compared by eye with page renders (code, color, curve, availability, list, discount, final):
+- **Prices**: no row is unreadable, and every row's discounted amount equals list × (1 − discount). A random sample of
+  40 rows was compared by eye with page renders (code, color, curve, availability, list, discount, discounted amount):
   40 of 40 match.
 - **Result**: 101 products in 5 lines, 1 proposed for pausing, 237 photos, no product without a photo. 77
   products take their photos from the catalogs, the rest from the list rows.
-- **Flagged**: 1 code whose colors have different discounts, so different final prices. With the default (list
-  price) it is imported; with "final price" as base it is skipped.
-- **Not matched**: 2 catalog codes differ from the list by a suffix or a digit. They are reported, not guessed.
+- **Discounts**: 1 code has a color with a different discount. That is legitimate; the preview shows each
+  color's discount.
+- **Codes written differently**: 2 catalog codes differ from the list by an extra suffix or a repeated digit.
+  Both are assigned automatically to the right product (checked by comparing the photos); none stays unmatched.
 - **Re-import** of the same four files: 0 new, 0 updates, 101 unchanged.
 - **Time**: about 6 s to upload and preview, 6 s to confirm. **Peak memory**: about 200 MB for one process
   running parse and apply. Not measured inside the 512 MB container or on the production host.

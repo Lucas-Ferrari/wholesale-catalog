@@ -16,8 +16,7 @@ from unfold.admin import ModelAdmin
 
 from .models import ImportBatch
 from .parsers import ImportFileError
-from .planning import BASIS_CHOICES, FINAL, LIST
-from .service import StalePreview, apply_batch, discard, plan_for, stage, staged_photos
+from .service import StalePreview, apply_batch, assign_codes, discard, plan_for, stage, staged_photos
 
 MAX_PDF_BYTES = 30 * 1024 * 1024
 MAX_TOTAL_BYTES = 60 * 1024 * 1024  # all files are read into memory (512 MB instance)
@@ -100,10 +99,8 @@ class ImportBatchAdmin(ModelAdmin):
     def preview_view(self, request, pk: int):
         self._require(request)
         batch = get_object_or_404(ImportBatch, pk=pk)
-        params = request.POST if request.method == "POST" else request.GET
-        basis = FINAL if params.get("basis") == FINAL else LIST
         if request.method == "POST":
-            response = self._confirm(request, batch, basis)
+            response = self._confirm(request, batch)
             if response:
                 return response
             batch.refresh_from_db()
@@ -114,19 +111,24 @@ class ImportBatchAdmin(ModelAdmin):
             "title": str(batch),
             "opts": self.model._meta,
             "batch": batch,
-            "plan": plan_for(batch, basis) if staged else None,
-            "basis": basis,
-            "basis_choices": BASIS_CHOICES,
+            "plan": plan_for(batch) if staged else None,
         }
         return TemplateResponse(request, "admin/importer/preview.html", context)
 
-    def _confirm(self, request, batch: ImportBatch, basis: str):
+    def _confirm(self, request, batch: ImportBatch):
         try:
             if "discard" in request.POST:
                 discard(batch)
                 self.message_user(request, "Importación descartada; el catálogo no cambió.", messages.INFO)
                 return HttpResponseRedirect(reverse("admin:importer_importbatch_changelist"))
-            summary = apply_batch(batch, basis, "pause" in request.POST, request.POST.get("fingerprint", ""))
+            chosen = {k.removeprefix("assign-"): v for k, v in request.POST.items() if k.startswith("assign-")}
+            changed = assign_codes(batch, chosen)
+            if changed or "save_codes" in request.POST:
+                # Never apply choices the administrator has not seen in the preview.
+                message = "Asignaciones guardadas. Revisá la vista previa y confirmá."
+                self.message_user(request, message, messages.INFO)
+                return HttpResponseRedirect(reverse("admin:importer_preview", args=[batch.pk]))
+            summary = apply_batch(batch, "pause" in request.POST, request.POST.get("fingerprint", ""))
         except StalePreview as error:
             self.message_user(request, str(error), messages.WARNING)
             return None

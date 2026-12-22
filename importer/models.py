@@ -23,6 +23,8 @@ class ImportBatch(models.Model):
     rows = models.JSONField("filas", default=list)  # StagedRow.to_json()
     warnings = models.JSONField("avisos", default=list)
     summary = models.JSONField("resultado", default=dict)
+    # Photo code -> list code (both as match keys, "" for none) chosen by the administrator.
+    assignments = models.JSONField("códigos de fotos asignados", default=dict, blank=True)
 
     class Meta:
         verbose_name = "importación"

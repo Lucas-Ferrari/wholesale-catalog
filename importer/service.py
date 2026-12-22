@@ -39,8 +39,22 @@ def stage(uploads: list[tuple[str, bytes]], brand: str) -> ImportBatch:
     return batch
 
 
-def plan_for(batch: ImportBatch, basis: str) -> Plan:
-    return build_plan([StagedRow.from_json(row) for row in batch.rows], batch.brand, basis)
+def plan_for(batch: ImportBatch) -> Plan:
+    return build_plan([StagedRow.from_json(row) for row in batch.rows], batch.brand, batch.assignments)
+
+
+def assign_codes(batch: ImportBatch, chosen: dict[str, str]) -> bool:
+    """Keep the administrator's choices for photo codes. True if they change what the preview showed."""
+    current = {a.key: a.target for a in plan_for(batch).assignments}
+    changes = {key: target for key, target in chosen.items() if key in current and target != current[key]}
+    if not changes:
+        return False
+    assignments = {**batch.assignments, **changes}
+    staged = ImportBatch.objects.filter(pk=batch.pk, status=ImportBatch.Status.STAGED)
+    if not staged.update(assignments=assignments):
+        raise StalePreview("Esta importación ya fue aplicada o descartada.")
+    batch.assignments = assignments
+    return True
 
 
 def staged_photos(batch: ImportBatch) -> set[str]:
@@ -113,9 +127,9 @@ def _update(item: Item, pause: bool) -> Product:
 
 
 @transaction.atomic
-def apply_batch(batch: ImportBatch, basis: str, pause: bool, fingerprint: str) -> dict[str, int]:
+def apply_batch(batch: ImportBatch, pause: bool, fingerprint: str) -> dict[str, int]:
     _claim(batch, ImportBatch.Status.APPLIED)
-    plan = plan_for(batch, basis)
+    plan = plan_for(batch)
     if plan.fingerprint() != fingerprint:
         raise StalePreview("El catálogo cambió desde la vista previa. Revisala y confirmá de nuevo.")
     summary = {"new": 0, "updated": 0, "price_changes": 0, "paused": 0, "photos": 0, "skipped": 0}
