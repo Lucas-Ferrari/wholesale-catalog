@@ -25,12 +25,13 @@ uv run --env-file .env python manage.py createcachetable
 ## 2. Seed demo data
 
 ```bash
-uv run --env-file .env python manage.py seed_demo          # note the path: this is OLD
-uv run --env-file .env python manage.py seed_demo --reset  # note the path: this is NEW
+uv run --env-file .env python manage.py seed_demo          # note the "Cliente Demo" path: this is OLD
+uv run --env-file .env python manage.py seed_demo --reset  # note both new paths
 ```
 
 `--reset` soft-deletes earlier demo data and deactivates the OLD link, which gives you a real
-410 case. Run this only against a local database. Keep the `/c/...` paths.
+410 case. Run this only against a local database. Keep the `/c/...` paths: NEW is "Cliente Demo"
+(several brands and lines), SINGLE is "Cliente Demo Una Línea" (one group).
 
 ## 3. Start the server
 
@@ -49,7 +50,7 @@ already taken you would be testing another worktree's code, so confirm your serv
 ```bash
 curl -sI "$BASE<NEW path>"    # paste this output into the report
 curl -sI "$BASE<OLD path>"
-python3 .claude/skills/verify-ui/check_public_page.py "$BASE<NEW path>" --gone "$BASE<OLD path>"
+python3 .claude/skills/verify-ui/check_public_page.py "$BASE<NEW path>" --single "$BASE<SINGLE path>" --gone "$BASE<OLD path>"
 ```
 
 The script covers JavaScript-disabled reading: it fetches the page without running any script
@@ -64,16 +65,23 @@ orca tab create --url "$BASE<NEW path>" --json        # keep result.browserPageI
 orca viewport --page $PAGE --width 390 --height 844 --scale 3 --mobile --json
 orca reload --page $PAGE --json
 orca eval --page $PAGE --expression 'JSON.stringify({w: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth, scripts: document.scripts.length, images: [...document.images].filter(i => i.complete && i.naturalWidth).length})' --json
-orca screenshot --page $PAGE --json
-orca full-screenshot --page $PAGE --json
+orca screenshot --page $PAGE --json                                  # card screen
+orca goto --page $PAGE --url "$BASE<NEW path>?ver=todo" --json
+orca full-screenshot --page $PAGE --json                             # "Ver todo"
+orca goto --page $PAGE --url "$BASE<NEW path>" --json
+orca eval --page $PAGE --expression 'document.querySelector("a.group-card").click()' --json
+orca screenshot --page $PAGE --json                                  # one group, with "Volver"
+orca goto --page $PAGE --url "$BASE<SINGLE path>" --json
+orca screenshot --page $PAGE --json                                  # single group
 orca goto --page $PAGE --url "$BASE<OLD path>" --json
 orca screenshot --page $PAGE --json
 ```
 
 Expect `w` 390, `overflow` false, `scripts` 0. Images load lazily, so `images` is at least 1.
+Run the same `eval` on the "Ver todo" page.
 
-**Open each screenshot and look at it**: one card per row or a tidy grid, final price larger
-than the struck-through base price, discount badge, images drawn, nothing clipped. The 410 page
+**Open each screenshot and look at it**: a tidy grid, one card per group on the card screen, one
+heading per group in "Ver todo", final price larger than the struck-through base price, discount badge, images drawn, nothing clipped. The 410 page
 shows no products or prices.
 
 Orca's browser can't turn JavaScript off. Report the no-JS result from step 4
@@ -82,7 +90,8 @@ Orca's browser can't turn JavaScript off. Report the no-JS result from step 4
 ## 6. Save the screenshots
 
 Each screenshot command returns `result.path`, a temporary PNG that expires. Copy them to
-`data/verify-ui/` (gitignored) as `active-mobile.png`, `active-full.png`, `gone-mobile.png`.
+`data/verify-ui/` (gitignored) as `cards-mobile.png`, `all-full.png`, `group-mobile.png`,
+`single-mobile.png`, `gone-mobile.png`.
 The full-page PNG can be at device scale (twice as wide as the viewport); that is expected.
 
 ## 7. Clean up

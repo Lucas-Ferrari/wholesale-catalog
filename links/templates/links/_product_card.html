@@ -1,0 +1,43 @@
+{% load money %}
+<article class="card{% if not card.is_available %} card--unavailable{% endif %}">
+  <div class="card__media">
+    {% if card.cover and card.cover.rendition_480 %}
+      <img class="card__image"
+           src="{% url 'rendition' card.cover.rendition_480_filename %}"
+           alt="{{ card.product.name }}"
+           width="480" height="480" loading="lazy" decoding="async">
+    {% else %}
+      <span class="card__placeholder" aria-hidden="true">{{ card.product.name|first|upper }}</span>
+    {% endif %}
+    {% if not card.is_available %}
+      <span class="tag tag--muted">No disponible</span>
+    {% elif card.has_discount %}
+      <span class="tag tag--accent">{{ card.discount_pct|discount_label }}</span>
+    {% endif %}
+  </div>
+
+  <div class="card__body">
+    <p class="card__brand">{{ card.product.brand }}</p>
+    <{{ heading }} class="card__name">{{ card.product.name }}</{{ heading }}>
+
+    <div class="price">
+      <strong class="price__final">{{ card.final_price|ars }}</strong>
+      {% if card.has_discount %}
+        <s class="price__base">{{ card.product.base_price|ars }}</s>
+      {% endif %}
+    </div>
+
+    {% with product=card.product %}
+      {% if product.sku or product.size_curve or product.min_bundle_qty or product.colors or product.category %}
+        <dl class="specs">
+          {% if product.size_curve %}<div class="specs__row"><dt>Talles</dt><dd>{{ product.size_curve }}</dd></div>{% endif %}
+          {% if product.min_bundle_qty %}<div class="specs__row"><dt>Mínimo por pedido</dt><dd>{{ product.min_bundle_qty }}</dd></div>{% endif %}
+          {% if product.colors %}<div class="specs__row"><dt>Colores</dt><dd>{{ product.colors }}</dd></div>{% endif %}
+          {% if product.category %}<div class="specs__row"><dt>Categoría</dt><dd>{{ product.category }}</dd></div>{% endif %}
+          {% if product.sku %}<div class="specs__row"><dt>SKU</dt><dd class="specs__code">{{ product.sku }}</dd></div>{% endif %}
+        </dl>
+      {% endif %}
+      {% if product.description %}<p class="card__description">{{ product.description|linebreaksbr }}</p>{% endif %}
+    {% endwith %}
+  </div>
+</article>
