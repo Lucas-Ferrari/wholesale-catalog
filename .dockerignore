@@ -17,3 +17,6 @@ specs/
 tests/
 Dockerfile*
 .dockerignore
+
+# Supplier price lists and photo catalogs: never copy into the image.
+pdf-files/
