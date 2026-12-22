@@ -180,7 +180,7 @@ class LinkItemInline(TabularInline):
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product")
 
-    @admin.display(description="precio actual → final")
+    @admin.display(description="precio de lista → con descuento")
     def price_preview(self, obj: LinkItem) -> str:
         if not obj or not obj.pk:
             return "—"
